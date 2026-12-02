@@ -64,7 +64,7 @@
       "model": "sonnet",
       "local": "light",
       "effort": "medium",
-      "unitTarget": 240000,
+      "unitTarget": 280000,
       "brief": "reviewer.md"
     },
     "fix": {
