@@ -37,6 +37,8 @@
 [orchestrator] A stage the epic adds beyond build, review and fix is run both ways on the pilot, with and without it, judged by a blind reader, before it is dispatched again; an untried stage ran 39 times and nobody could say whether it was worth anything.
 [orchestrator] Close each wave with its own "to" when its last PR merges; w0-w4 closed at one instant made the ledger give w2, w3 and w4 the same 122.8M.
 [orchestrator] Put each recurring must-fix class in the next step file as an acceptance check.
+[orchestrator] A fix round that renames a column, a variable or a file is a step: its brief names every reader, from a grep over every package's source and tests and every repo, as the critical read does. Fix briefs that named one package's readers cost two rounds in one epic (an entry page lost its makers' names; three other packages' tests turned red).
+[orchestrator] Before dispatching the review of a handback that changes a page, look at one of its screenshots at the widest width and put what you saw in the review's brief: a fix round that cut 200 lines had also turned every heading into a variable name and duplicated a column, and only the screenshot showed it.
 [orchestrator] Sharpen during the epic, not at the retro: apply each handback's proposed change that saves a round or a wait, and build the tool or fix the brief on a second round for one reason (a cold-read words loop ran three rounds on each of three PRs; a wrong review-wt.sh call was repeated in several prompts; builders' tool asks were logged "for the retro").
 [orchestrator] 20 agents with four or five local test suites locked a 4-core machine into a restart (2026-11-10); the cap is a dispatch hook sized by the machine, heavy and light apart, and heavy.sh holds local suites to its slots.
 [orchestrator] Split a step that holds a new format, its migration and its concurrent writers into one step each: one Opus builder took 12.2M units at a 439k peak, and its PR then needed three fix rounds (6.6M) for blockers in the migration and the writers.
@@ -54,6 +56,7 @@
 [builder] Before you push, run every check CI runs on your changed files: typecheck, format, lint, a test-heading check, any suite that iterates every fixture. One epic lost eight CI rounds to these (a test-heading check four times), an earlier one three to one type error.
 [builder] A test gets its own instance of anything an earlier test can change (an app, a folder, a store); one that shared an app passed locally and went red in CI.
 [builder] Measure only what changes a decision; 22 minutes went on a fact the repo already stated.
+[builder] A page drawn in an approved design takes its column headings from the design word for word; where a heading is made from a query's variable, rename the variable, never add a per-page map of headings. A page that showed the variable names cost three fix rounds in one epic.
 [builder] Never run npm ci in a linked worktree; it costs 5-12 minutes each time and the project's tool already links the cache.
 [builder] Merge origin/main before pushing and run verify_command after the merge; the old merge ref is reused otherwise.
 [builder] Another repo's stale sibling checkout gave 13 phantom failures; check it is current before trusting a local failure.
