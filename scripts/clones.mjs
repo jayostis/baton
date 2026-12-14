@@ -10,10 +10,11 @@
 // section (`root:`), else the one the dispatch hook last saved, else the folder holding the main clone of the repository the
 // working directory is in; when none is found it says so. Prints only; exit 0.
 //
-// --merged is what the gate runs once a PR is merged: it removes every worktree of that repo's clone whose branch is the PR's
-// head branch, when it has no uncommitted or untracked changes and its HEAD is the merged head or an ancestor of it, then
-// deletes the local branch if it is fully merged. A worktree outside the clones folder and Temp, or under a `keep:` of the
-// project's `clean` section, is kept. One line per worktree and branch, removed or kept and why. Never --force.
+// --merged is what the gate runs once a PR is merged: it removes every worktree of that repo's clone whose branch is
+// the PR's head branch, when it has no uncommitted or untracked changes and its HEAD is the merged head or an
+// ancestor of it, then deletes the local branch if it is fully merged. A worktree outside the clones folder and Temp,
+// or under a `keep:` of the project's `clean` section, is kept. One line per worktree and branch, removed or kept and
+// why. Never --force.
 
 import { readdirSync, existsSync, statSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
@@ -68,7 +69,8 @@ function clonesOf(clones, spec, run) {
   const [owner, name] = spec.split('/')
   const remoteOf = new RegExp(`[:/]${owner}/${name}(\\.git)?/?$`, 'i')
   return clones.map((c) => {
-    const remotes = run('git', ['-C', c.dir, 'remote', '-v']).out.split(/\r?\n/).map((l) => l.split(/\s+/)).filter((p) => p[1] && remoteOf.test(slash(p[1])))
+    const remotes = run('git', ['-C', c.dir, 'remote', '-v']).out.split(/\r?\n/).map((l) => l.split(/\s+/))
+      .filter((p) => p[1] && remoteOf.test(slash(p[1])))
     return { c, remote: remotes[0]?.[0] ?? 'origin', match: remotes.length > 0 || c.name === name }
   }).filter((x) => x.match)
 }
@@ -94,14 +96,20 @@ export function removeMerged(cwd, spec, branch, head, { run = realRun, env = pro
       const dirty = changes(w.path, run)
       if (dirty) { keep(dirty); continue }
       if (!hasHead) { keep(`the merged head ${head.slice(0, 7)} is not in the clone`); continue }
-      if (w.head !== head && !run('git', ['-C', c.dir, 'merge-base', '--is-ancestor', w.head, head]).ok) { keep(`its HEAD ${(w.head ?? '').slice(0, 7)} has commits the merged head ${head.slice(0, 7)} lacks`); continue }
+      if (w.head !== head && !run('git', ['-C', c.dir, 'merge-base', '--is-ancestor', w.head, head]).ok) {
+        keep(`its HEAD ${(w.head ?? '').slice(0, 7)} has commits the merged head ${head.slice(0, 7)} lacks`)
+        continue
+      }
       const failed = removeWorktree(c.dir, w.path, run)
       if (failed) keep(failed)
       else lines.push(`worktree removed: ${w.path} (${branch})`)
     }
     const exists = run('git', ['-C', c.dir, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`]).ok
     if (!exists) continue
-    if (branch === c.branch || branch === c.def) { lines.push(`branch kept: ${branch} is the clone's own ${branch === c.branch ? 'checked-out' : 'default'} branch`); continue }
+    if (branch === c.branch || branch === c.def) {
+      lines.push(`branch kept: ${branch} is the clone's own ${branch === c.branch ? 'checked-out' : 'default'} branch`)
+      continue
+    }
     if (held) { lines.push(`branch kept: ${branch}, a worktree of it stays`); continue }
     const r = run('git', ['-C', c.dir, 'branch', '-d', branch])
     lines.push(r.ok ? `branch deleted: ${branch}` : `branch kept: ${branch}: ${r.err.split('\n')[0]}`)
@@ -138,6 +146,9 @@ if (isMain(import.meta.url)) {
   const pull = args.includes('--pull') ? args[args.indexOf('--pull') + 1] : null
   const m = args.indexOf('--merged')
   try {
-    for (const line of m < 0 ? report(process.cwd(), { pull }) : removeMerged(process.cwd(), args[m + 1], args[m + 2], args[m + 3])) console.log(line)
+    const lines = m < 0
+      ? report(process.cwd(), { pull })
+      : removeMerged(process.cwd(), args[m + 1], args[m + 2], args[m + 3])
+    for (const line of lines) console.log(line)
   } catch (e) { console.error(`clones.mjs ${m < 0 ? '--pull' : '--merged'}: ${e.message}`) }
 }

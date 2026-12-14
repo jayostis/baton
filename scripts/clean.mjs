@@ -4,16 +4,18 @@
 //   node clean.mjs [--apply] [--no-fetch] [--verbose]
 //
 // Without --apply it lists what it would remove and the GB; --apply removes. It removes only
-//   (a) git worktrees of the clones under the clones folder (the way clones.mjs finds it), kept out unless clean (no uncommitted
-//       or untracked changes; ignored files are fine), not locked, untouched for 2 hours, and either their branch is gone from
-//       the remote (with HEAD on some remote branch, so nothing unpushed is lost) or their HEAD is merged into the remote's
-//       default branch, then `git worktree prune`;
-//   (b) folders directly in the OS Temp folder that match the project config's `## clean` section, `temp_patterns:` (globs, comma
-//       separated), with nothing in them written for 2 hours. One it cannot delete is skipped and said so.
-// A Temp folder holding a `.git` (a worktree or a repo) is left to pass (a). The remote's default branch is the only "merged" it
-// knows: a PR's own base is not asked, because the gate removes a worktree at merge time, when the branch is known.
-// `keep:` in that section (comma separated paths, quoted or as `/c/...` too) is never touched, and neither is anything outside
-// the clones folder and Temp.
+//   (a) git worktrees of the clones under the clones folder (the way clones.mjs finds it), kept out unless clean
+//       (no uncommitted or untracked changes; ignored files are fine), not locked, untouched for 2 hours, and either
+//       their branch is gone from the remote (with HEAD on some remote branch, so nothing unpushed is lost) or their
+//       HEAD is merged into the remote's default branch, then `git worktree prune`;
+//   (b) folders directly in the OS Temp folder that match the project config's `## clean` section, `temp_patterns:`
+//       (globs, comma separated), with nothing in them written for 2 hours. One it cannot delete is skipped and said
+//       so.
+// A Temp folder holding a `.git` (a worktree or a repo) is left to pass (a). The remote's default branch is the only
+// "merged" it knows: a PR's own base is not asked, because the gate removes a worktree at merge time, when the branch
+// is known.
+// `keep:` in that section (comma separated paths, quoted or as `/c/...` too) is never touched, and neither is
+// anything outside the clones folder and Temp.
 // Docker is never touched: `docker volume prune` and `system prune` delete databases. A worktree's size leaves out
 // node_modules, which is hard-linked across worktrees and frees little.
 
@@ -21,7 +23,9 @@ import { readdirSync, lstatSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { run as realRun, isMain } from './lib/exec.mjs'
 import { findRoot, mainClones } from './clones.mjs'
-import { listWorktrees, changes, removeWorktree, removeFolder, lastTouched, heldBack, underKeep, readClean, slash } from './lib/worktrees.mjs'
+import {
+  listWorktrees, changes, removeWorktree, removeFolder, lastTouched, heldBack, underKeep, readClean, slash,
+} from './lib/worktrees.mjs'
 
 export const FETCH_MS = 30000
 export const MIN_AGE_MS = 2 * 60 * 60 * 1000
@@ -29,8 +33,8 @@ const gb = (bytes) => (bytes / 2 ** 30).toFixed(2)
 
 export { readClean }
 
-// A glob (`*`, `?`) as a pattern for one folder name. A pattern with no literal character, or with a path separator, matches
-// nothing: `*` must never be able to empty Temp.
+// A glob (`*`, `?`) as a pattern for one folder name. A pattern with no literal character, or with a path separator,
+// matches nothing: `*` must never be able to empty Temp.
 export function nameMatcher(pattern, platform = process.platform) {
   if (!/[^*?]/.test(pattern) || /[\\/]/.test(pattern)) return () => false
   const source = pattern.replace(/[.+^${}()|[\]]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')
@@ -38,8 +42,8 @@ export function nameMatcher(pattern, platform = process.platform) {
   return (name) => re.test(name)
 }
 
-// Bytes under `path`, when anything in it was last written, and whether a `.git` (file or folder) is anywhere in it, links not
-// followed.
+// Bytes under `path`, when anything in it was last written, and whether a `.git` (file or folder) is anywhere in it,
+// links not followed.
 export function scan(path, { skipNodeModules = false } = {}) {
   let bytes = 0
   let newest = 0
@@ -63,11 +67,16 @@ export function scan(path, { skipNodeModules = false } = {}) {
   return { bytes, newest, hasGit }
 }
 
-// What would be removed and what stays, with the reason. Reads, and fetches each clone's remote unless `fetch` is false.
-export function plan({ root, tmp = tmpdir(), clean = { temp_patterns: [], keep: [] }, run = realRun, now = Date.now(), fetch = true } = {}) {
+// What would be removed and what stays, with the reason. Reads, and fetches each clone's remote unless `fetch` is
+// false.
+export function plan({
+  root, tmp = tmpdir(), clean = { temp_patterns: [], keep: [] }, run = realRun, now = Date.now(), fetch = true,
+} = {}) {
   const out = { worktrees: [], keptWorktrees: [], prunable: 0, temp: [], keptTemp: [], notes: [] }
   for (const c of mainClones(root, run)) {
-    if (fetch && !run('git', ['-C', c.dir, 'fetch', '--prune', '--quiet', 'origin'], { timeout: FETCH_MS }).ok) out.notes.push(`${c.name}: fetch failed or timed out, judging by what it last knew of the remote`)
+    if (fetch && !run('git', ['-C', c.dir, 'fetch', '--prune', '--quiet', 'origin'], { timeout: FETCH_MS }).ok) {
+      out.notes.push(`${c.name}: fetch failed or timed out, judging by what it last knew of the remote`)
+    }
     const target = `refs/remotes/origin/${c.def}`
     const hasDefault = run('git', ['-C', c.dir, 'rev-parse', '--verify', '-q', target]).ok
     const pruning = run('git', ['-C', c.dir, 'worktree', 'prune', '--dry-run', '--verbose'])
@@ -86,11 +95,19 @@ export function plan({ root, tmp = tmpdir(), clean = { temp_patterns: [], keep: 
       const merged = run('git', ['-C', c.dir, 'merge-base', '--is-ancestor', w.head, target]).ok
       let why
       if (w.branch && !run('git', ['-C', c.dir, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${w.branch}`]).ok) {
-        if (!run('git', ['-C', c.dir, 'branch', '-r', '--contains', w.head]).out) { keep('its branch is gone from the remote but its HEAD is on no remote branch'); continue }
+        if (!run('git', ['-C', c.dir, 'branch', '-r', '--contains', w.head]).out) {
+          keep('its branch is gone from the remote but its HEAD is on no remote branch')
+          continue
+        }
         why = 'its branch is gone from the remote'
       } else if (merged) why = `merged into ${c.def}`
-      else { keep(w.branch ? `its branch is on the remote and not merged into ${c.def}` : `detached at a commit not merged into ${c.def}`); continue }
-      out.worktrees.push({ repo: c.name, dir: c.dir, path: w.path, branch: w.branch, why, ...scan(w.path, { skipNodeModules: true }) })
+      else {
+        const standing = w.branch ? 'its branch is on the remote and' : 'detached at a commit'
+        keep(`${standing} not merged into ${c.def}`)
+        continue
+      }
+      const sized = scan(w.path, { skipNodeModules: true })
+      out.worktrees.push({ repo: c.name, dir: c.dir, path: w.path, branch: w.branch, why, ...sized })
     }
   }
   const matchers = clean.temp_patterns.map((p) => nameMatcher(p))
@@ -124,7 +141,11 @@ export function apply(p, { run = realRun, remove = removeFolder } = {}) {
   }
   for (const dir of new Set(p.worktrees.map((w) => w.dir))) run('git', ['-C', dir, 'worktree', 'prune'])
   for (const t of p.temp) {
-    try { remove(t.path); freed += t.bytes; lines.push(`removed temp ${t.path} (${gb(t.bytes)} GB)`) } catch (e) {
+    try {
+      if (remove(t.path) === false) { lines.push(`already gone temp ${t.path}`); continue }
+      freed += t.bytes
+      lines.push(`removed temp ${t.path} (${gb(t.bytes)} GB)`)
+    } catch (e) {
       lines.push(`skipped temp ${t.path}: ${e.code ?? e.message}; in use, and what it let go of is gone`)
     }
   }
@@ -136,17 +157,29 @@ export function describe(p, { apply: applying = false, verbose = false } = {}) {
   const verb = applying ? 'removing' : 'would remove'
   for (const n of p.notes) lines.push(`note: ${n}`)
   if (!applying) {
-    for (const w of p.worktrees) lines.push(`would remove worktree ${w.path} (${w.repo}, ${w.branch ?? 'detached'}, ${gb(w.bytes)} GB): ${w.why}`)
+    for (const w of p.worktrees) {
+      lines.push(`would remove worktree ${w.path} (${w.repo}, ${w.branch ?? 'detached'}, ${gb(w.bytes)} GB): ${w.why}`)
+    }
     for (const t of p.temp) lines.push(`would remove temp ${t.path} (${gb(t.bytes)} GB)`)
   }
   const reasons = new Map()
   for (const k of p.keptWorktrees) reasons.set(k.why, (reasons.get(k.why) ?? 0) + 1)
   if (verbose) for (const k of [...p.keptWorktrees, ...p.keptTemp]) lines.push(`kept ${k.path}: ${k.why}`)
-  else if (p.keptWorktrees.length) lines.push(`kept ${p.keptWorktrees.length} worktrees: ${[...reasons].map(([why, n]) => `${n} ${why}`).join('; ')} (--verbose names them)`)
-  if (!verbose && p.keptTemp.length) lines.push(`kept ${p.keptTemp.length} temp folders that match: ${p.keptTemp.map((k) => k.why).join('; ')} (--verbose names them)`)
-  if (p.prunable) lines.push(`${p.prunable} worktree records point at folders that are gone: git worktree prune ${applying ? 'drops' : 'would drop'} them`)
+  else if (p.keptWorktrees.length) {
+    const counted = [...reasons].map(([why, n]) => `${n} ${why}`).join('; ')
+    lines.push(`kept ${p.keptWorktrees.length} worktrees: ${counted} (--verbose names them)`)
+  }
+  if (!verbose && p.keptTemp.length) {
+    const why = p.keptTemp.map((k) => k.why).join('; ')
+    lines.push(`kept ${p.keptTemp.length} temp folders that match: ${why} (--verbose names them)`)
+  }
+  if (p.prunable) {
+    const drops = applying ? 'drops' : 'would drop'
+    lines.push(`${p.prunable} worktree records point at folders that are gone: git worktree prune ${drops} them`)
+  }
   const bytes = [...p.worktrees, ...p.temp].reduce((n, x) => n + x.bytes, 0)
-  lines.push(`${verb} ${p.worktrees.length} worktrees and ${p.temp.length} temp folders, ${gb(bytes)} GB${applying ? '' : ' (run with --apply to remove them)'}`)
+  const hint = applying ? '' : ' (run with --apply to remove them)'
+  lines.push(`${verb} ${p.worktrees.length} worktrees and ${p.temp.length} temp folders, ${gb(bytes)} GB${hint}`)
   return lines
 }
 
@@ -154,10 +187,15 @@ if (isMain(import.meta.url)) {
   const args = process.argv.slice(2)
   try {
     const root = findRoot(process.cwd())
-    if (!root || !existsSync(root)) { console.log('clean: cannot find the folder that holds the clones (set BATON_CLONES_ROOT, or a `clones` section with `root:` in the project config): nothing cleaned'); process.exit(0) }
+    if (!root || !existsSync(root)) {
+      console.log('clean: cannot find the folder that holds the clones (set BATON_CLONES_ROOT, or a `clones` section ' +
+        'with `root:` in the project config): nothing cleaned')
+      process.exit(0)
+    }
     const applying = args.includes('--apply')
     const clean = readClean()
-    console.log(`clean: clones ${root}, temp ${slash(tmpdir())}, ${clean.temp_patterns.length} temp patterns, ${clean.keep.length} keep`)
+    console.log(`clean: clones ${root}, temp ${slash(tmpdir())}, ${clean.temp_patterns.length} temp patterns, ` +
+      `${clean.keep.length} keep`)
     const p = plan({ root, clean, fetch: !args.includes('--no-fetch') })
     for (const line of describe(p, { apply: applying, verbose: args.includes('--verbose') })) console.log(line)
     if (applying) {

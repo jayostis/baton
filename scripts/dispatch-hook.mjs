@@ -6,7 +6,8 @@
 // the agents a restart killed have no `finished` either, so they count until their 90 quiet minutes are up.
 //
 // A dispatch is refused whatever its weight when the drive holding the clones root has less than `disk_floor_gb` free
-// (the machine section, default 20), saying the free GB and scripts/clean.mjs. An unreadable free space lets it through.
+// (the machine section, default 20), saying the free GB and scripts/clean.mjs. An unreadable free space lets it
+// through.
 //
 // A heavy agent for a step (the wave and step key of its description) whose heavy agent is still writing is refused,
 // whatever the caps. One agent whose description key is `sharpen` runs past the caps. The hook fails open: any error reading or parsing
@@ -22,7 +23,9 @@ import { loadRoles } from './lib/roles.mjs'
 import { keyOf, stepOf } from './lib/steps.mjs'
 import { inEpic } from './epic-mode.mjs'
 import { paceWarning } from './lib/pace-warning.mjs'
-import { limits, readMachineSection, readClonesRoot, machineOff, weightOf, runningAgents, writeLimitsFile, freeGb } from './lib/machine.mjs'
+import {
+  limits, readMachineSection, readClonesRoot, machineOff, weightOf, runningAgents, writeLimitsFile, freeGb,
+} from './lib/machine.mjs'
 
 const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '')
 
@@ -32,12 +35,17 @@ const minutes = (ms) => `${Math.round(ms / 60000)} min`
 export const SAME_STEP_QUIET_MS = 15 * 60 * 1000
 
 // `running` is what runningAgents returns. Returns whether to block and why.
-export function verdict(input, { env = process.env, epic = inEpic(input.session_id, env), running = [], lim = limits({ env }), roles = loadRoles(), free = null } = {}) {
+export function verdict(input, {
+  env = process.env, epic = inEpic(input.session_id, env), running = [], lim = limits({ env }), roles = loadRoles(),
+  free = null,
+} = {}) {
   if (input.tool_name !== 'Agent' || machineOff(env) || !epic) return { block: false }
   if (free !== null && free < lim.disk_floor_gb) {
     return {
       block: true,
-      reason: `Not dispatched: ${free.toFixed(1)} GB free on the drive holding the clones, below the floor of ${lim.disk_floor_gb} GB (disk_floor_gb, project config's machine section). Free space, then dispatch: node "${PLUGIN_ROOT}/scripts/clean.mjs" --apply`,
+      reason: `Not dispatched: ${free.toFixed(1)} GB free on the drive holding the clones, below the floor of ` +
+        `${lim.disk_floor_gb} GB (disk_floor_gb, project config's machine section). Free space, then dispatch: ` +
+        `node "${PLUGIN_ROOT}/scripts/clean.mjs" --apply`,
     }
   }
   const description = String(input.tool_input?.description || '').trim()
