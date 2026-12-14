@@ -3,9 +3,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { summarize } from '../scripts/lib/transcript.mjs'
 import { ledger, pace, stepOf } from '../scripts/ledger.mjs'
 import { verdict } from '../scripts/context-ceiling.mjs'
@@ -14,7 +14,7 @@ const turn = (id, context, model = 'claude-sonnet-5-5', ts = '2026-10-30T10:00:0
   JSON.stringify({ type: 'assistant', timestamp: ts, message: { id, model, usage: { input_tokens: 1, cache_read_input_tokens: context - 1, cache_creation_input_tokens: 0, output_tokens: 10 } } })
 
 function session(agents) {
-  const project = mkdtempSync(join(tmpdir(), 'ledger-'))
+  const project = tempDir('ledger-')
   const dir = join(project, 'sess')
   mkdirSync(join(dir, 'subagents'), { recursive: true })
   writeFileSync(join(project, 'sess.jsonl'), turn('m1', 5000, 'claude-opus-5-5') + '\n')

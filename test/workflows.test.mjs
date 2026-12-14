@@ -4,9 +4,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseWorkflow, mainOnlyJobs, evaluate } from '../scripts/lib/workflows.mjs'
@@ -124,7 +124,7 @@ test('mainOnlyJobs names the jobs the PR never runs and main will, through needs
 })
 
 test('main-only.mjs prints one line per job, from files on disk', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'wf-'))
+  const dir = tempDir('wf-')
   writeFileSync(join(dir, 'check.yml'), CHECK)
   writeFileSync(join(dir, 'ready.yml'), PR_ONLY)
   const script = fileURLToPath(new URL('../scripts/main-only.mjs', import.meta.url))

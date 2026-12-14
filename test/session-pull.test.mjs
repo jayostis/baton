@@ -3,9 +3,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, realpathSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { pull, whyNot, FETCH_MS } from '../scripts/session-pull.mjs'
@@ -31,7 +31,7 @@ const commit = (dir, name) => {
 // A plugin folder cloned from a remote that is one commit ahead of it. `ahead()` is the remote's head, `here()` the
 // folder's.
 function plugin() {
-  const base = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'sp-'))))
+  const base = fwd(realpathSync(tempDir('sp-')))
   git(base, 'init', '--bare', '-b', 'main', 'remote.git')
   git(base, 'clone', `${base}/remote.git`, 'plugin')
   const dir = `${base}/plugin`

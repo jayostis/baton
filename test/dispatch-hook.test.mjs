@@ -4,9 +4,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { limits, runningAgents, freeGb, STALE_AGENT_MS } from '../scripts/lib/machine.mjs'
@@ -68,7 +68,7 @@ test('verdict: outside an epic, with BATON_MACHINE=0, or for any tool but Agent,
 // ---- runningAgents, on the files Claude Code writes
 
 function session() {
-  const base = mkdtempSync(join(tmpdir(), 'disp-'))
+  const base = tempDir('disp-')
   const dir = join(base, 'sess')
   const subs = join(dir, 'subagents')
   const agent = (id, description, { finished = false, quietMin = 1, toolUseId = `tu-${id}`, transcript = true } = {}) => {

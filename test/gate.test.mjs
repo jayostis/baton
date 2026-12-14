@@ -5,10 +5,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, realpathSync, symlinkSync,
+  mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, realpathSync, symlinkSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, delimiter } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -37,7 +37,7 @@ function stubGh({
   mergeExit = 0, workflow = PR_ONLY, mainConclusion = 'success', base = 'main', body = '', head = 'abc123',
   headRef = '',
 } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'gh-')).replace(/\\/g, '/')
+  const dir = tempDir('gh-').replace(/\\/g, '/')
   const log = `${dir}/calls.log`
   writeFileSync(join(dir, 'check.yml'), workflow)
   writeFileSync(join(dir, 'body.md'), body)
@@ -72,7 +72,7 @@ esac
 `
   writeFileSync(join(dir, 'gh'), script)
   chmodSync(join(dir, 'gh'), 0o755)
-  const cwd = mkdtempSync(join(tmpdir(), 'gate-cwd-'))
+  const cwd = tempDir('gate-cwd-')
   return {
     dir,
     calls: () => readFileSync(log, 'utf8'),
@@ -131,7 +131,7 @@ bashIt('gate.sh --merge, run from a folder that is no repository, says where it 
   const s = stubGh()
   const lost = s.run(['--merge'])
   assert.match(lost.stdout, /clones: cannot find the folder that holds the clones/)
-  const empty = mkdtempSync(join(tmpdir(), 'clones-')).replace(/\\/g, '/')
+  const empty = tempDir('clones-').replace(/\\/g, '/')
   const looked = s.run(['--merge'], { BATON_CLONES_ROOT: empty })
   assert.match(looked.stdout, /clones: no clone of o\/r under /)
 })
@@ -160,7 +160,7 @@ function mergedBranches() {
     assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`)
     return r.stdout.trim()
   }
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gw-'))).replace(/\\/g, '/')
+  const root = realpathSync(tempDir('gw-')).replace(/\\/g, '/')
   mkdirSync(`${root}/remotes/o`, { recursive: true })
   mkdirSync(`${root}/clones`)
   git(`${root}/remotes/o`, 'init', '--bare', '-b', 'main', 'r.git')
@@ -176,7 +176,7 @@ function mergedBranches() {
   git(clone, 'commit', '-m', 'ignore')
   git(clone, 'push', 'origin', 'main')
   git(clone, 'config', 'status.showUntrackedFiles', 'no')
-  const away = realpathSync(mkdtempSync(join(tmpdir(), 'gw-away-'))).replace(/\\/g, '/')
+  const away = realpathSync(tempDir('gw-away-')).replace(/\\/g, '/')
   const wtPath = (n) => `${n === 'outside' ? away : root}/wt/${n}`
   const heads = {}
   for (const n of ['clean', 'untracked', 'ahead', 'behind', 'outside', 'held']) {
@@ -245,7 +245,7 @@ bashIt('gate.sh --merge with no worktree still deletes the merged local branch, 
 })
 
 bashIt('gate.sh --merge shows a crash of clones.mjs (--pull, --merged) on stderr and still exits 0: it merged', () => {
-  const file = `${mkdtempSync(join(tmpdir(), 'gc-')).replace(/\\/g, '/')}/not-a-folder`
+  const file = `${tempDir('gc-').replace(/\\/g, '/')}/not-a-folder`
   writeFileSync(file, 'x')
   const r = stubGh({ headRef: 'feat/x' }).run(['--merge'], { BATON_CLONES_ROOT: file })
   assert.equal(r.status, 0, r.stdout + r.stderr)

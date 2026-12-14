@@ -2,9 +2,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { dominantEpic, unionHours, epicRows, csv, COLUMNS, main } from '../scripts/history.mjs'
 
 const turn = (id, ctx, ts, text = '') =>
@@ -29,7 +29,7 @@ test('wall clock is the union of the working intervals, so overlap counts once a
 })
 
 test('epicRows totals the attributed sessions and their agents inside the dates, and derives units and rounds per PR', () => {
-  const root = mkdtempSync(join(tmpdir(), 'hist-'))
+  const root = tempDir('hist-')
   const proj = join(root, 'proj')
   mkdirSync(join(proj, 's1', 'subagents'), { recursive: true })
   writeFileSync(join(proj, 's1.jsonl'), turn('m', 5000, '2026-10-10T10:00:00Z', 'working on epic-a') + '\n')
@@ -54,7 +54,7 @@ test('csv quotes what needs it, leaves null blank, and main refuses a missing sp
   const err = console.error
   console.error = () => {}
   try { assert.equal(main([]), 2) } finally { console.error = err }
-  const root = mkdtempSync(join(tmpdir(), 'hist-'))
+  const root = tempDir('hist-')
   mkdirSync(join(root, 'proj'))
   writeFileSync(join(root, 'spec.json'), JSON.stringify(epics))
   assert.equal(main(['--spec', join(root, 'spec.json'), '--projects', root, '--out', join(root, 'e.csv')]), 0)

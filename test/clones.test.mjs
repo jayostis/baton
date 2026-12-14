@@ -3,9 +3,10 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, realpathSync, mkdirSync } from 'node:fs'
+import { writeFileSync, realpathSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -21,7 +22,7 @@ const commit = (dir, name) => { writeFileSync(join(dir, name), `${name}\n`); git
 
 // <root>/remotes/<name>.git bare origins; <root>/clones/<name> main clones; one linked worktree under clones/.worktrees.
 function layout() {
-  const root = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'c-'))))
+  const root = fwd(realpathSync(tempDir('c-')))
   mkdirSync(`${root}/remotes/owner`, { recursive: true })
   mkdirSync(`${root}/clones`)
   for (const name of ['alpha', 'beta', 'gamma']) {
@@ -67,7 +68,7 @@ test('clones --pull <owner/repo>: fast-forwards the merged repo\'s clone when it
 
 test('clones: from a folder that is no repository, the clones folder comes from BATON_CLONES_ROOT, the config\'s clones section or the saved limits file', () => {
   const root = layout()
-  const away = mkdtempSync(join(tmpdir(), 'run-'))
+  const away = tempDir('run-')
   const lost = run(['--pull', 'owner/alpha'], away)
   assert.equal(lost.status, 0)
   assert.match(lost.stdout, /cannot find the folder that holds the clones/)

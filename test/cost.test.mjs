@@ -4,9 +4,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { fileURLToPath } from 'node:url'
 import { summarize, isFinished } from '../scripts/lib/transcript.mjs'
 import { units, show, loadRoles } from '../scripts/lib/roles.mjs'
@@ -24,7 +24,7 @@ const resumed = JSON.stringify({ type: 'user', message: { role: 'user', content:
 const ended = JSON.stringify({ type: 'assistant', message: { id: 'e', model: 'claude-sonnet-5-5', stop_reason: 'end_turn', content: [], usage: { input_tokens: 1 } } })
 
 function session(agents) {
-  const project = mkdtempSync(join(tmpdir(), 'cost-'))
+  const project = tempDir('cost-')
   const dir = join(project, 'sess')
   mkdirSync(join(dir, 'subagents'), { recursive: true })
   writeFileSync(join(project, 'sess.jsonl'), turn('m1', 5000, 'claude-opus-5-5') + '\n')
@@ -114,7 +114,7 @@ test('--agent finds exactly one agent by id or name, and refuses an ambiguous or
 })
 
 test('--project totals every session in a folder, with or without agents, inside the date range', () => {
-  const project = mkdtempSync(join(tmpdir(), 'proj-'))
+  const project = tempDir('proj-')
   writeFileSync(join(project, 's1.jsonl'), turn('m', 1000, 'claude-opus-5-5', '2026-10-10T10:00:00Z') + '\n')
   mkdirSync(join(project, 's2', 'subagents'), { recursive: true })
   writeFileSync(join(project, 's2.jsonl'), turn('m', 1000, 'claude-opus-5-5', '2026-10-11T10:00:00Z') + '\n')
@@ -133,7 +133,7 @@ test('edge inputs: an empty transcript, an agent with no meta, a truncated last 
 })
 
 test('selfSession is the newest transcript in the cwd project folder, and null with none', () => {
-  const home = mkdtempSync(join(tmpdir(), 'home-'))
+  const home = tempDir('home-')
   assert.equal(selfSession('C:\\dev\\x', home), null)
   const folder = join(home, '.claude', 'projects', 'C--dev-x')
   mkdirSync(folder, { recursive: true })
@@ -202,7 +202,7 @@ const withEnv = (vars, fn) => {
 }
 
 test('selfSession finds the session id in another project folder than the working directory', () => {
-  const home = mkdtempSync(join(tmpdir(), 'home-'))
+  const home = tempDir('home-')
   const here = join(home, '.claude', 'projects', 'C--dev-x')
   const there = join(home, '.claude', 'projects', 'C--dev-x-repo')
   mkdirSync(here, { recursive: true })
@@ -215,7 +215,7 @@ test('selfSession finds the session id in another project folder than the workin
 })
 
 test('selfLine reads the last context, not the peak, and hands off when the last wave would have saved enough', () => {
-  const project = mkdtempSync(join(tmpdir(), 'self-'))
+  const project = tempDir('self-')
   const dir = join(project, 'sess')
   const at = (m) => `2026-10-30T10:${m}:00Z`
   writeFileSync(`${dir}.jsonl`, [
@@ -246,7 +246,7 @@ test('selfLine reads the last context, not the peak, and hands off when the last
 })
 
 test('allLedger reads every project folder, and with clip counts only the turns inside the window', () => {
-  const home = mkdtempSync(join(tmpdir(), 'home-'))
+  const home = tempDir('home-')
   for (const [p, ts] of [['C--a', '2026-10-30T10:00:00Z'], ['C--b', '2026-10-30T12:00:00Z']]) {
     const folder = join(home, '.claude', 'projects', p)
     mkdirSync(folder, { recursive: true })
@@ -272,7 +272,7 @@ test('a role can carry a unit target per model, and the ledger warns against the
 })
 
 test('selfLine prints a decision line the retro can read back, and parseHandoffs reads it', () => {
-  const project = mkdtempSync(join(tmpdir(), 'self-'))
+  const project = tempDir('self-')
   const dir = join(project, 'sess')
   const at = (m) => `2026-10-30T10:${m}:00Z`
   writeFileSync(`${dir}.jsonl`, [turn('a', 300_000, 'claude-opus-5-5', at('10')), turn('b', 300_000, 'claude-opus-5-5', at('20')), turn('c', 300_000, 'claude-opus-5-5', at('30'))].join('\n') + '\n')
@@ -290,7 +290,7 @@ test('selfLine prints a decision line the retro can read back, and parseHandoffs
 })
 
 test('handoffCheck sets a decision against the next session: its mean context over the same number of turns', () => {
-  const project = mkdtempSync(join(tmpdir(), 'next-'))
+  const project = tempDir('next-')
   const dir = join(project, 'next')
   writeFileSync(`${dir}.jsonl`, [turn('a', 50_000, 'claude-opus-5-5'), turn('b', 70_000, 'claude-opus-5-5'), turn('c', 900_000, 'claude-opus-5-5')].join('\n') + '\n')
   const d = { session: 'old', wave: 'w1', lastContext: 300_000, turns: 2, predictedUnits: 0, handedOff: true }
@@ -313,7 +313,7 @@ test('rolePercentiles gives the count, median and 90th percentile of each role a
 })
 
 test('summarize stops after maxTurns turns', () => {
-  const project = mkdtempSync(join(tmpdir(), 'max-'))
+  const project = tempDir('max-')
   const path = join(project, 's.jsonl')
   writeFileSync(path, [turn('a', 10), turn('b', 20), turn('c', 30)].join('\n') + '\n')
   const s = summarize(path, { maxTurns: 2 })

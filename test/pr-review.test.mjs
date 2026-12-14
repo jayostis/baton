@@ -7,13 +7,12 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { fakeRun } from '../scripts/lib/exec.mjs'
 
 // Never touch the real run log.
-process.env.BATON_HOME = mkdtempSync(join(tmpdir(), 'baton-test-'))
+process.env.BATON_HOME = tempDir('home-')
 
 const { main } = await import('../scripts/pr-review.mjs')
 

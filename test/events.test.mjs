@@ -4,9 +4,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync, spawn } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { fileURLToPath } from 'node:url'
 import { appendEvent, readEvents, scriptEventsPath, EVENTS_FILE, childSeconds, parsePairs, eventsPath } from '../scripts/lib/events.mjs'
 import { timeSplit, kindOf, extraHeavy, transcriptMerges } from '../scripts/lib/timing.mjs'
@@ -17,7 +17,7 @@ import { eventOf } from '../scripts/events-hook.mjs'
 import { dispatch, render, reviewCall } from '../scripts/dispatch.mjs'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
-const tmp = (p = 'ev-') => mkdtempSync(join(tmpdir(), p))
+const tmp = (p = 'ev-') => tempDir(p)
 const quiet = (fn) => {
   const log = console.log
   const out = []

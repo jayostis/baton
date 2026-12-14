@@ -4,9 +4,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync, appendFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { analysisFor, CACHE_FILE, endsOf, flagLines } from '../scripts/lib/pace-warning.mjs'
@@ -16,7 +16,7 @@ const NOW = Date.now()
 const at = (minutesAgo) => new Date(NOW - minutesAgo * 60000).toISOString()
 
 function world() {
-  const base = mkdtempSync(join(tmpdir(), 'pace-'))
+  const base = tempDir('pace-')
   const dir = join(base, 'sess')
   const subs = join(dir, 'subagents')
   const folder = join(base, 'epic')
@@ -200,7 +200,7 @@ test('the run folder comes from the project config\'s run_folders when the promp
 })
 
 test('endsOf reads the first and last timestamp of a transcript from its two ends, a large one included', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pace-'))
+  const dir = tempDir('pace-')
   const file = join(dir, 'a.jsonl')
   const pad = 'x'.repeat(2000)
   const lines = [{ type: 'summary' }, ...Array.from({ length: 400 }, (_, i) => ({ type: 'user', timestamp: at(500 - i), pad })), { type: 'x' }]

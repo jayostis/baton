@@ -4,10 +4,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  mkdtempSync, mkdirSync, writeFileSync, realpathSync, existsSync, utimesSync, readdirSync, rmSync, symlinkSync,
+  mkdirSync, writeFileSync, realpathSync, existsSync, utimesSync, readdirSync, rmSync, symlinkSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { plan, apply, describe, nameMatcher, readClean, MIN_AGE_MS } from '../scripts/clean.mjs'
@@ -47,11 +48,11 @@ const keptWhy = (p, name) => p.keptWorktrees.find((k) => k.path.endsWith(`/${nam
 // alpha has a worktree for each way a branch can stand; beta has two detached ones. With `bare`, no repositories at
 // all.
 function layout({ bare = false } = {}) {
-  const base = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'cl-'))))
+  const base = fwd(realpathSync(tempDir('cl-')))
   const root = `${base}/clones`
   mkdirSync(`${base}/remotes`); mkdirSync(root); mkdirSync(`${base}/tmp`)
   const clones = {}
-  const outer = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'cl-out-'))))
+  const outer = fwd(realpathSync(tempDir('cl-out-')))
   const keep = [`${root}/.worktrees/keep`, `${root}/.worktrees/holds-keep/data`, `${root}/.worktrees/CASEY`]
   const result = () => ({ base, root, outer, tmp: `${base}/tmp`, clones, clean: { temp_patterns: [], keep } })
   if (bare) return result()
@@ -238,7 +239,7 @@ test('the command: lists, removes with --apply, reads the config, says when it h
 })
 
 test('removeFolder: a gone path is reported gone; any other lstat failure throws, is skipped, not counted', () => {
-  const base = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'cl-rf-'))))
+  const base = fwd(realpathSync(tempDir('cl-rf-')))
   const eperm = () => { throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' }) }
   assert.throws(() => removeFolder(`${base}/x`, { lstat: eperm }), { code: 'EPERM' })
   const p = { worktrees: [], temp: [{ path: `${base}/x`, bytes: 7 }, { path: `${base}/gone`, bytes: 9 }] }
@@ -253,7 +254,7 @@ test('removeFolder: a gone path is reported gone; any other lstat failure throws
 })
 
 test('removeFolder: a path that is itself a link is unlinked, and nothing it points at is touched', () => {
-  const base = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'cl-rf-'))))
+  const base = fwd(realpathSync(tempDir('cl-rf-')))
   mkdirSync(`${base}/target/inner`, { recursive: true }); writeFileSync(`${base}/target/inner/f.txt`, 'x')
   mkdirSync(`${base}/other`); writeFileSync(`${base}/other/o.txt`, 'x')
   const kind = process.platform === 'win32' ? 'junction' : 'dir'
@@ -265,4 +266,15 @@ test('removeFolder: a path that is itself a link is unlinked, and nothing it poi
   assert.equal(existsSync(`${base}/target/link/o.txt`), true, 'a link inside what the path pointed at is left in place')
   assert.equal(existsSync(`${base}/target/inner/f.txt`), true)
   rmSync(base, { recursive: true, force: true })
+})
+
+test('a test file removes every Temp folder it makes, pass or fail', () => {
+  const sandbox = tempDir('sandbox-')
+  const env = { ...process.env, TEMP: sandbox, TMP: sandbox, TMPDIR: sandbox }
+  delete env.NODE_TEST_CONTEXT
+  const file = fileURLToPath(new URL('./walk.test.mjs', import.meta.url))
+  const r = spawnSync(process.execPath, ['--test', file], { encoding: 'utf8', env })
+  assert.match(r.stdout, /ℹ pass [1-9]/)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.deepEqual(readdirSync(sandbox), [])
 })

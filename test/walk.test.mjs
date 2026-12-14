@@ -4,9 +4,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { walkItems, uncovered, walkOf } from '../scripts/walk-check.mjs'
@@ -14,7 +14,7 @@ import { dispatch } from '../scripts/dispatch.mjs'
 import { main as ledgerMain } from '../scripts/ledger.mjs'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url))
-const tmp = () => mkdtempSync(join(tmpdir(), 'walk-'))
+const tmp = () => tempDir('walk-')
 const LIST = '# Walk: the epic\n\nDrive what shipped.\n\n1. Home first screen (#77)\n2. Status page (#78)\n   1. a nested detail, not an item\n3. Hub search box (#768)\n\nNotes: screenshots at 500 px.\n'
 const ALL = 'Walked the preview.\n\n1. walked: the first screen reads well\n2. not walked: the page 404s on the preview\n- 3. **walked**: search finds the term\n'
 
