@@ -65,7 +65,8 @@ const positive =(v) => (/^\d+$/.test(String(v ?? '')) && Number(v) > 0 ? Number(
 
 // heavy_slots: one per four logical cpus and one per 4 GB of memory beyond a 4 GB reserve for the sessions, whichever is
 // fewer, at least one. heavy_agents: one more than the slots, so a heavy agent is always starting or finishing while the
-// others run. light_agents: 10. disk_floor_gb: 20, the free space below which the dispatch hook refuses. The config's value wins, and BATON_HEAVY_SLOTS / _AGENTS / BATON_LIGHT_AGENTS over it.
+// others run. light_agents: 10. disk_floor_gb: 20, the free space below which the dispatch hook refuses. The config's value wins,
+// and BATON_HEAVY_SLOTS / _AGENTS / BATON_LIGHT_AGENTS over it.
 export function limits({ config = {}, env = process.env, cpuCount = cpus().length, memBytes = totalmem() } = {}) {
   const gb = memBytes / 2 ** 30
   const byMachine = Math.max(1, Math.min(Math.floor(cpuCount / 4), Math.floor((gb - 4) / 4)))

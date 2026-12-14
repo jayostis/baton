@@ -17,11 +17,11 @@
 // Docker is never touched: `docker volume prune` and `system prune` delete databases. A worktree's size leaves out
 // node_modules, which is hard-linked across worktrees and frees little.
 
-import { readdirSync, lstatSync, rmSync, existsSync } from 'node:fs'
+import { readdirSync, lstatSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { run as realRun, isMain } from './lib/exec.mjs'
 import { findRoot, mainClones } from './clones.mjs'
-import { listWorktrees, changes, removeWorktree, lastTouched, heldBack, underKeep, readClean, slash } from './lib/worktrees.mjs'
+import { listWorktrees, changes, removeWorktree, removeFolder, lastTouched, heldBack, underKeep, readClean, slash } from './lib/worktrees.mjs'
 
 export const FETCH_MS = 30000
 export const MIN_AGE_MS = 2 * 60 * 60 * 1000
@@ -38,7 +38,8 @@ export function nameMatcher(pattern, platform = process.platform) {
   return (name) => re.test(name)
 }
 
-// Bytes under `path`, when anything in it was last written, and whether a `.git` (file or folder) is anywhere in it, links not followed.
+// Bytes under `path`, when anything in it was last written, and whether a `.git` (file or folder) is anywhere in it, links not
+// followed.
 export function scan(path, { skipNodeModules = false } = {}) {
   let bytes = 0
   let newest = 0
@@ -112,7 +113,7 @@ export function plan({ root, tmp = tmpdir(), clean = { temp_patterns: [], keep: 
 }
 
 // Removes what `plan` listed. Returns the lines to print and the bytes freed.
-export function apply(p, { run = realRun, rm = rmSync } = {}) {
+export function apply(p, { run = realRun, remove = removeFolder } = {}) {
   const lines = []
   let freed = 0
   for (const w of p.worktrees) {
@@ -123,7 +124,7 @@ export function apply(p, { run = realRun, rm = rmSync } = {}) {
   }
   for (const dir of new Set(p.worktrees.map((w) => w.dir))) run('git', ['-C', dir, 'worktree', 'prune'])
   for (const t of p.temp) {
-    try { rm(t.path, { recursive: true, force: true }); freed += t.bytes; lines.push(`removed temp ${t.path} (${gb(t.bytes)} GB)`) } catch (e) {
+    try { remove(t.path); freed += t.bytes; lines.push(`removed temp ${t.path} (${gb(t.bytes)} GB)`) } catch (e) {
       lines.push(`skipped temp ${t.path}: ${e.code ?? e.message}; in use, and what it let go of is gone`)
     }
   }

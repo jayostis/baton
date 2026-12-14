@@ -139,5 +139,5 @@ if (isMain(import.meta.url)) {
   const m = args.indexOf('--merged')
   try {
     for (const line of m < 0 ? report(process.cwd(), { pull }) : removeMerged(process.cwd(), args[m + 1], args[m + 2], args[m + 3])) console.log(line)
-  } catch (e) { console.error(`clones.mjs: ${e.message}`) }
+  } catch (e) { console.error(`clones.mjs ${m < 0 ? '--pull' : '--merged'}: ${e.message}`) }
 }

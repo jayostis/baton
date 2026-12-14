@@ -141,7 +141,7 @@ test('temp: folders in Temp that match, are old all the way down and are not kep
   })
   assert.ok(p.temp.every((t) => t.bytes === 1000))
   assert.equal(existsSync(`${l.tmp}/cascade-evals-old`), true, 'planning removes nothing')
-  const r = apply(p, { rm: (path, o) => { if (path.endsWith('stuck')) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); rmSync(path, o) } })
+  const r = apply(p, { remove: (path) => { if (path.endsWith('stuck')) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); removeFolder(path) } })
   assert.match(r.lines.join('\n'), /removed temp .*cascade-evals-old/)
   assert.match(r.lines.join('\n'), /skipped temp .*cascade-evals-stuck: EBUSY/)
   assert.equal(r.freed, 1000)
@@ -172,13 +172,14 @@ test('the command: lists by default and removes with --apply; it reads the patte
   assert.equal(lost.status, 0)
 })
 
-test('removeFolder: a path that is itself a link is unlinked, and nothing it points at is touched', () => {
+test('removeFolder: a path that is gone returns quietly; a path that is itself a link is unlinked, and nothing it points at is touched', () => {
   const base = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'cl-rf-'))))
   mkdirSync(`${base}/target/inner`, { recursive: true }); writeFileSync(`${base}/target/inner/f.txt`, 'x')
   mkdirSync(`${base}/other`); writeFileSync(`${base}/other/o.txt`, 'x')
   const kind = process.platform === 'win32' ? 'junction' : 'dir'
   symlinkSync(`${base}/other`, `${base}/target/link`, kind)
   symlinkSync(`${base}/target`, `${base}/entry`, kind)
+  assert.doesNotThrow(() => removeFolder(`${base}/gone`))
   removeFolder(`${base}/entry`)
   assert.equal(existsSync(`${base}/entry`), false)
   assert.equal(existsSync(`${base}/target/link/o.txt`), true, 'a link inside what the path pointed at is left in place')

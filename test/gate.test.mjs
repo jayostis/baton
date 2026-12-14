@@ -224,5 +224,6 @@ bashIt('gate.sh --merge shows a crash of clones.mjs on its stderr, for --pull an
   const r = stubGh({ headRef: 'feat/x' }).run(['--merge'], { BATON_CLONES_ROOT: file })
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.match(r.stdout, /^merged$/m)
-  assert.equal(r.stderr.match(/^clones\.mjs: .+$/gm)?.length, 2, r.stderr)
+  assert.match(r.stderr, /^clones\.mjs --pull: .+$/m)
+  assert.match(r.stderr, /^clones\.mjs --merged: .+$/m)
 })
