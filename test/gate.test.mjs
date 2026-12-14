@@ -4,7 +4,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, delimiter } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -31,7 +31,7 @@ const PR_ONLY = 'on: [pull_request]\njobs:\n  tests:\n    runs-on: ubuntu-latest
 
 // A gh that reports an open, clean PR with passing checks and no open threads, serves one workflow file at the head,
 // merges or fails as told, and reports main's run on the merge commit as told.
-function stubGh({ mergeExit = 0, workflow = PR_ONLY, mainConclusion = 'success', base = 'main', body = '' } = {}) {
+function stubGh({ mergeExit = 0, workflow = PR_ONLY, mainConclusion = 'success', base = 'main', body = '', head = 'abc123', headRef = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'gh-')).replace(/\\/g, '/')
   const log = `${dir}/calls.log`
   writeFileSync(join(dir, 'check.yml'), workflow)
@@ -44,11 +44,11 @@ case "$1 $2" in
       *"--json state"*) echo OPEN ;;
       *mergeCommit*) echo ${MERGED} ;;
       *"--json body"*) cat "${dir}/body.md" ;;
-      *) echo "abc123 CLEAN ${base}" ;;
+      *) echo "${head} CLEAN ${base} ${headRef}" ;;
     esac ;;
   "pr checks") case "$*" in *"-q '.[]|.name'"*|*".[]|.name"*) echo build ;; *) ;; esac ;;
   "api graphql") echo 0 ;;
-  "api repos/o/r/contents/.github/workflows?ref=abc123") echo .github/workflows/check.yml; echo .github/workflows/README.md ;;
+  "api repos/o/r/contents/.github/workflows?ref=${head}") echo .github/workflows/check.yml; echo .github/workflows/README.md ;;
   "api -H") case "$*" in *check.yml*) cat "${dir}/check.yml" ;; *) exit 1 ;; esac ;;
   "repo view") echo main ;;
   "issue view") case "$3" in 8) echo CLOSED ;; *) echo OPEN ;; esac ;;
@@ -140,4 +140,71 @@ bashIt('gate.sh --merge into a branch other than the default closes each open is
   const main = stubGh({ body })
   main.run(['--merge'])
   assert.doesNotMatch(main.calls(), /issue close/)
+})
+
+// A clone of o/r with four merged feature branches, each with a worktree: a clean one, one with an untracked file, one a
+// commit ahead of what was merged and one a commit behind it. The clean one also holds an ignored node_modules.
+function mergedBranches() {
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', env: gitEnv })
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`)
+    return r.stdout.trim()
+  }
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gw-'))).replace(/\\/g, '/')
+  mkdirSync(`${root}/remotes/o`, { recursive: true })
+  mkdirSync(`${root}/clones`)
+  git(`${root}/remotes/o`, 'init', '--bare', '-b', 'main', 'r.git')
+  git(`${root}/clones`, 'clone', `${root}/remotes/o/r.git`, 'r')
+  const clone = `${root}/clones/r`
+  const commit = (dir, name) => { writeFileSync(join(dir, name), `${name}\n`); git(dir, 'add', name); git(dir, 'commit', '-m', name) }
+  writeFileSync(join(clone, '.gitignore'), 'node_modules/\n'); git(clone, 'add', '-f', '.gitignore'); git(clone, 'commit', '-m', 'ignore')
+  git(clone, 'push', 'origin', 'main')
+  const heads = {}
+  for (const n of ['clean', 'untracked', 'ahead', 'behind']) {
+    git(clone, 'switch', '-c', `feat/${n}`)
+    commit(clone, n)
+    if (n === 'behind') commit(clone, 'behind-2')
+    git(clone, 'push', 'origin', `feat/${n}`)
+    heads[n] = git(clone, 'rev-parse', 'HEAD')
+    git(clone, 'switch', 'main')
+    git(clone, 'merge', '--no-ff', '-m', `merge ${n}`, `feat/${n}`)
+    git(clone, 'worktree', 'add', `${root}/wt/${n}`, `feat/${n}`)
+  }
+  git(clone, 'push', 'origin', 'main')
+  writeFileSync(`${root}/wt/untracked/notes.txt`, 'x')
+  commit(`${root}/wt/ahead`, 'more')
+  git(`${root}/wt/behind`, 'reset', '--hard', 'HEAD~1')
+  mkdirSync(`${root}/wt/clean/node_modules`); writeFileSync(`${root}/wt/clean/node_modules/dep.js`, 'x')
+  return { root, clone, heads, git, gateRun: (n) => stubGh({ head: heads[n], headRef: `feat/${n}` }).run(['--merge'], { BATON_CLONES_ROOT: `${root}/clones` }) }
+}
+
+bashIt('gate.sh --merge removes the merged branch\'s worktree when it is clean and at the merged head, and the branch with it; it keeps one with changes or commits the merge lacks', () => {
+  const m = mergedBranches()
+  const clean = m.gateRun('clean')
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr)
+  assert.match(clean.stdout, new RegExp(`^worktree removed: ${m.root}/wt/clean \\(feat/clean\\)$`, 'm'))
+  assert.match(clean.stdout, /^branch deleted: feat\/clean$/m)
+  assert.equal(existsSync(`${m.root}/wt/clean`), false, 'an ignored node_modules is not a change')
+  assert.equal(m.git(m.clone, 'branch', '--list', 'feat/clean'), '')
+  const behind = m.gateRun('behind')
+  assert.match(behind.stdout, /^worktree removed: .*\/wt\/behind \(feat\/behind\)$/m, 'an ancestor of the merged head is removable')
+  assert.match(behind.stdout, /^branch deleted: feat\/behind$/m)
+  for (const [n, why] of [['untracked', 'uncommitted or untracked changes'], ['ahead', 'has commits the merged head']]) {
+    const r = m.gateRun(n)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.match(r.stdout, new RegExp(`^worktree kept: .*/wt/${n}: .*${why}`, 'm'))
+    assert.match(r.stdout, new RegExp(`^branch kept: feat/${n}, a worktree of it stays$`, 'm'))
+    assert.equal(existsSync(`${m.root}/wt/${n}`), true, `${n} is still there`)
+    assert.notEqual(m.git(m.clone, 'branch', '--list', `feat/${n}`), '')
+  }
+})
+
+bashIt('gate.sh --merge with no worktree for the merged branch still deletes its merged local branch, and never the clone\'s own branch', () => {
+  const m = mergedBranches()
+  m.git(m.clone, 'worktree', 'remove', '--force', `${m.root}/wt/clean`)
+  assert.match(m.gateRun('clean').stdout, /^branch deleted: feat\/clean$/m)
+  const own = stubGh({ head: m.heads.clean, headRef: 'main' }).run(['--merge'], { BATON_CLONES_ROOT: `${m.root}/clones` })
+  assert.match(own.stdout, /^branch kept: main is the clone's own checked-out branch$/m)
+  assert.equal(m.git(m.clone, 'branch', '--show-current'), 'main')
 })

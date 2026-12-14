@@ -9,7 +9,9 @@
 # workflows at the PR's head). After a merge it prints the wait-ci.sh line for the base's new head, names any main clone
 # beside this one that is off its default branch and fast-forwards the merged repo's clone (scripts/clones.mjs). With
 # --wait-main and such jobs, it waits on the new head itself: exit 3 when it is red, the merge done.
-# A merge into a branch other than the default closes the issues the body closes, which GitHub does not.
+# A merge into a branch other than the default closes the issues the body closes, which GitHub does not. After a merge it
+# also removes the merged branch's worktrees from the repo's clone (clean ones at or behind the merged head, never --force),
+# one line each, and deletes the local branch if fully merged (clones.mjs --merged).
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib/events.sh"
@@ -31,7 +33,7 @@ owner=${repo%%/*}; name=${repo##*/}
 prstate=$(gh pr view "$pr" -R "$repo" --json state -q .state) || exit 1
 [ "$prstate" != "OPEN" ] && { echo "$repo#$pr is $prstate"; [ "$prstate" = "MERGED" ] && exit 0; exit 1; }
 for _ in $(seq 1 12); do
-  read -r head state base <<<"$(gh pr view "$pr" -R "$repo" --json headRefOid,mergeStateStatus,baseRefName -q '"\(.headRefOid) \(.mergeStateStatus) \(.baseRefName)"')"
+  read -r head state base headref <<<"$(gh pr view "$pr" -R "$repo" --json headRefOid,mergeStateStatus,baseRefName,headRefName -q '"\(.headRefOid) \(.mergeStateStatus) \(.baseRefName) \(.headRefName)"')"
   # GitHub computes mergeability lazily; UNKNOWN right after a push or a base change is not a verdict.
   [ "$state" != "UNKNOWN" ] && break
   sleep 10
@@ -77,6 +79,8 @@ if [ -n "$okstate" ] && [ -z "$pending" ] && [ -z "$unallowed" ] && [ "$threads"
       done
     fi
     node "$here/clones.mjs" --pull "$repo" 2>/dev/null
+    # The merged PR's worktrees go with it, when clean and at or behind the merged head; the local branch when fully merged.
+    [ -n "$headref" ] && node "$here/clones.mjs" --merged "$repo" "$headref" "$head" 2>/dev/null
     if [ -n "$waitmain" ] && [ -n "$mainonly" ] && [ -n "$sha" ]; then
       bash "$here/wait-ci.sh" "$repo" --commit "$sha" || { echo "MAIN NOT PASSING: $base at $sha is red after the merge, on jobs this PR never ran"; exit 3; }
       echo "$base passed on $sha"
