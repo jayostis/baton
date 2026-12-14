@@ -47,7 +47,7 @@ unallowed=$(printf '%s\n' "$bad" | while IFS=$'\t' read -r st nm; do
 done)
 threads=$(gh api graphql -f query="{repository(owner:\"$owner\",name:\"$name\"){pullRequest(number:$pr){reviewThreads(first:100){nodes{isResolved}}}}}" -q '[.data.repository.pullRequest.reviewThreads.nodes[]|select(.isResolved|not)]|length')
 wfdir=$(mktemp -d)
-default=$(gh repo view -R "$repo" --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)
+default=$(gh repo view "$repo" --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)
 for p in $(gh api "repos/$repo/contents/.github/workflows?ref=$head" -q '.[]|select(.type=="file")|.path' 2>/dev/null); do
   case "$p" in *.yml|*.yaml) gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/$p?ref=$head" > "$wfdir/${p##*/}" 2>/dev/null ;; esac
 done
