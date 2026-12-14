@@ -75,7 +75,8 @@ lines. The briefs refer to its entries by these names; each is a command, a path
 | `traps` | a folder of dated entries, each with the test that proves it, loaded by grep on a topic, never pasted |
 | `probes` | per-repository probe lists for reviewers |
 | `locks` | the lock primitive for Docker and timed runs |
-| `machine` | a `## machine` section of `key: value` lines: `heavy_slots`, `heavy_agents`, `light_agents`, and `heavy_commands` (comma-separated patterns the time report counts as heavy; reporting only); each optional, defaulted from the machine's cpus and memory |
+| `machine` | a `## machine` section of `key: value` lines: `heavy_slots`, `heavy_agents`, `light_agents`, and `heavy_commands` (comma-separated patterns the time report counts as heavy; reporting only), and `disk_floor_gb` (default 20); each optional, defaulted from the machine's cpus and memory |
+| `clean` | a `## clean` section: `temp_patterns:` (globs of Temp folder names `clean.mjs` may remove) and `keep:` (paths it never touches), both comma separated |
 
 A project's own file lives in that project, never here.
 
@@ -91,7 +92,7 @@ A project's own file lives in that project, never here.
   itself, and never bypasses BLOCKED, UNKNOWN or BEHIND. It names the jobs the PR never ran because they run on main only
   (`scripts/main-only.mjs` over the workflows at the PR's head); after a merge it prints the `wait-ci.sh --commit` line
   for the base's new head, names main clones beside the repo that are off their default branch and fast-forwards the
-  merged repo's clone (`scripts/clones.mjs`); with `--wait-main` and main-only jobs it waits on the new head itself and
+  merged repo's clone (`scripts/clones.mjs`) and removes the merged branch's worktrees from it (clean ones at or behind the merged head, never `--force`, one line each) and its local branch if fully merged; with `--wait-main` and main-only jobs it waits on the new head itself and
   exits 3 when it is red. `wait-ci.sh <owner/repo> <pr>|--commit <sha>` blocks until every run on the
   head finishes and exits 0 only when all passed or were skipped.
 - **Ledger**, `scripts/ledger.mjs`: reads the session transcripts, so it costs no tokens and needs no token. Per agent: turns,
@@ -130,6 +131,15 @@ A project's own file lives in that project, never here.
   dispatch hook refreshes from the project config (the plugin's options are not in the Bash tool's environment), else from
   the machine; with none readable, one slot. `node scripts/machine.mjs` prints the limits. `BATON_MACHINE=0` turns the
   hook off and `heavy.sh` into a plain exec.
+- **The disk**: the same hook refuses any dispatch when the drive holding the clones root has less than `disk_floor_gb`
+  free (the `machine` section, default 20), saying the free GB and the command to run: `node scripts/clean.mjs`, which
+  lists, and with `--apply` removes, the worktrees of the clones whose branch is gone from the remote or merged into the
+  default (clean, unlocked, untouched for 2 hours, HEAD on a remote branch) and the Temp folders matching the project
+  config's `## clean` `temp_patterns` (globs, comma separated) that nothing has written in for 2 hours, never
+  anything under `keep` and never Docker (`docker volume prune` deletes databases). The orchestrator runs it at each wave
+  boundary. `BATON_DISK_FLOOR_GB` overrides the floor. A `SessionStart` hook, `scripts/session-pull.mjs`, fast-forwards the plugin's
+  own folder when it is a repository of its own, on `main` and clean, within 5 s, and says nothing; `BATON_SESSION_PULL=0`
+  turns it off.
 - **Pace**, `references/pace.md`: sharpen from the first step, and mark time without becoming the slow part. In an epic the
   hooks and scripts that already run append events (`dispatch`, `launched`, `handback`, `heavy-wait`, `heavy-start`,
   `heavy-end`, `ci-wait-start`, `ci-wait-end`, `merge`, and `scripts/mark.mjs <label> [k=v...]` by hand) to
