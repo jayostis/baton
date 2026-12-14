@@ -34,7 +34,7 @@ Probe, and report what you probed and what you found.
 ## PR
 
 Open it with `Closes #N` or `Part of #N` and the project's Depends-On form (project config `depends_on`), writing
-every partner body before the first push. The body states the local runs, the red log path and the partner heads.
+every partner body before the first push. The body follows the config's `pr_body`; local runs go in the handback.
 Edit the body at most once: an edit re-fires CI. Never merge. Notes for other steps go in `notes/<step>.md`, one file
 per step.
 

@@ -9,6 +9,7 @@
 # workflows at the PR's head). After a merge it prints the wait-ci.sh line for the base's new head, names any main clone
 # beside this one that is off its default branch and fast-forwards the merged repo's clone (scripts/clones.mjs). With
 # --wait-main and such jobs, it waits on the new head itself: exit 3 when it is red, the merge done.
+# A merge into a branch other than the default closes the issues the body closes, which GitHub does not.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib/events.sh"
@@ -67,6 +68,14 @@ if [ -n "$okstate" ] && [ -z "$pending" ] && [ -z "$unallowed" ] && [ "$threads"
     ev merge repo="$repo" pr="$pr" head="$head"
     sha=$(gh pr view "$pr" -R "$repo" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)
     echo "$base's new head: bash $here/wait-ci.sh $repo --commit ${sha:-<sha>}"
+    # GitHub closes a body's "Closes #n" only on a merge into the default branch: close the rest here.
+    if [ -n "$default" ] && [ "$base" != "$default" ]; then
+      url="https://github.com/$repo/pull/$pr"
+      gh pr view "$pr" -R "$repo" --json body -q .body | node "$here/closes.mjs" "$repo" | while read -r irepo inum; do
+        [ "$(gh issue view "$inum" -R "$irepo" --json state -q .state 2>/dev/null)" = "OPEN" ] || continue
+        gh issue close "$inum" -R "$irepo" -c "Done on $base: $url" >/dev/null && echo "closed $irepo#$inum"
+      done
+    fi
     node "$here/clones.mjs" --pull "$repo" 2>/dev/null
     if [ -n "$waitmain" ] && [ -n "$mainonly" ] && [ -n "$sha" ]; then
       bash "$here/wait-ci.sh" "$repo" --commit "$sha" || { echo "MAIN NOT PASSING: $base at $sha is red after the merge, on jobs this PR never ran"; exit 3; }
