@@ -4,9 +4,9 @@
 // slots for the heavy local commands (scripts/heavy.sh). The project config's `machine` section sets them; without it
 // they come from this machine's cpus and memory.
 
-import { readFileSync, existsSync, writeFileSync, readdirSync, statSync, renameSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync, readdirSync, statSync, statfsSync, renameSync } from 'node:fs'
 import { cpus, totalmem, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { loadRoles } from './roles.mjs'
 
 export const STALE_AGENT_MS = 90 * 60 * 1000
@@ -65,14 +65,27 @@ const positive =(v) => (/^\d+$/.test(String(v ?? '')) && Number(v) > 0 ? Number(
 
 // heavy_slots: one per four logical cpus and one per 4 GB of memory beyond a 4 GB reserve for the sessions, whichever is
 // fewer, at least one. heavy_agents: one more than the slots, so a heavy agent is always starting or finishing while the
-// others run. light_agents: 10. The config's value wins, and BATON_HEAVY_SLOTS / _AGENTS / BATON_LIGHT_AGENTS over it.
+// others run. light_agents: 10. disk_floor_gb: 20, the free space below which the dispatch hook refuses. The config's value wins, and BATON_HEAVY_SLOTS / _AGENTS / BATON_LIGHT_AGENTS over it.
 export function limits({ config = {}, env = process.env, cpuCount = cpus().length, memBytes = totalmem() } = {}) {
   const gb = memBytes / 2 ** 30
   const byMachine = Math.max(1, Math.min(Math.floor(cpuCount / 4), Math.floor((gb - 4) / 4)))
   const heavy_slots = positive(env.BATON_HEAVY_SLOTS) ?? positive(config.heavy_slots) ?? byMachine
   const heavy_agents = positive(env.BATON_HEAVY_AGENTS) ?? positive(config.heavy_agents) ?? heavy_slots + 1
   const light_agents = positive(env.BATON_LIGHT_AGENTS) ?? positive(config.light_agents) ?? 10
-  return { heavy_slots, heavy_agents, light_agents, cpus: cpuCount }
+  const disk_floor_gb = positive(env.BATON_DISK_FLOOR_GB) ?? positive(config.disk_floor_gb) ?? 20
+  return { heavy_slots, heavy_agents, light_agents, disk_floor_gb, cpus: cpuCount }
+}
+
+// Free space, in GB, on the drive holding `path` (its nearest existing parent): BATON_FREE_GB stands in for the reading in
+// tests; null when it cannot be read.
+export function freeGb(path, env = process.env) {
+  if (env.BATON_FREE_GB && Number.isFinite(Number(env.BATON_FREE_GB))) return Number(env.BATON_FREE_GB)
+  try {
+    let p = path
+    while (p && !existsSync(p) && dirname(p) !== p) p = dirname(p)
+    const s = statfsSync(p)
+    return (Number(s.bavail) * Number(s.bsize)) / 2 ** 30
+  } catch { return null }
 }
 
 export const machineOff = (env = process.env) => env.BATON_MACHINE === '0'
