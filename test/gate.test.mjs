@@ -31,10 +31,11 @@ const PR_ONLY = 'on: [pull_request]\njobs:\n  tests:\n    runs-on: ubuntu-latest
 
 // A gh that reports an open, clean PR with passing checks and no open threads, serves one workflow file at the head,
 // merges or fails as told, and reports main's run on the merge commit as told.
-function stubGh({ mergeExit = 0, workflow = PR_ONLY, mainConclusion = 'success' } = {}) {
+function stubGh({ mergeExit = 0, workflow = PR_ONLY, mainConclusion = 'success', base = 'main', body = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'gh-')).replace(/\\/g, '/')
   const log = `${dir}/calls.log`
   writeFileSync(join(dir, 'check.yml'), workflow)
+  writeFileSync(join(dir, 'body.md'), body)
   const script = `#!/usr/bin/env bash
 echo "$*" >> "${log}"
 case "$1 $2" in
@@ -42,13 +43,16 @@ case "$1 $2" in
     case "$*" in
       *"--json state"*) echo OPEN ;;
       *mergeCommit*) echo ${MERGED} ;;
-      *) echo "abc123 CLEAN main" ;;
+      *"--json body"*) cat "${dir}/body.md" ;;
+      *) echo "abc123 CLEAN ${base}" ;;
     esac ;;
   "pr checks") case "$*" in *"-q '.[]|.name'"*|*".[]|.name"*) echo build ;; *) ;; esac ;;
   "api graphql") echo 0 ;;
   "api repos/o/r/contents/.github/workflows?ref=abc123") echo .github/workflows/check.yml; echo .github/workflows/README.md ;;
   "api -H") case "$*" in *check.yml*) cat "${dir}/check.yml" ;; *) exit 1 ;; esac ;;
   "repo view") echo main ;;
+  "issue view") case "$3" in 8) echo CLOSED ;; *) echo OPEN ;; esac ;;
+  "issue close") ;;
   "pr merge") ${mergeExit === 0 ? 'echo "merged by stub"' : 'echo "GraphQL: Pull Request is not mergeable" >&2'}; exit ${mergeExit} ;;
   "run list")
     case "$*" in
@@ -124,4 +128,16 @@ bashIt('gate.sh --merge, run from a folder that is no repository, says where it 
   const empty = mkdtempSync(join(tmpdir(), 'clones-')).replace(/\\/g, '/')
   const looked = s.run(['--merge'], { BATON_CLONES_ROOT: empty })
   assert.match(looked.stdout, /clones: no clone of o\/r under /)
+})
+
+bashIt('gate.sh --merge into a branch other than the default closes each open issue the body closes, once; into the default it leaves them to GitHub', () => {
+  const body = 'Part of #1\n\nCloses #7\nFixes https://github.com/o/v/issues/9\ncloses #7\nResolves #8\nSee #10'
+  const epic = stubGh({ base: 'epic/x', body })
+  const r = epic.run(['--merge'])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.deepEqual(r.stdout.match(/^closed .*$/gm), ['closed o/r#7', 'closed o/v#9'])
+  assert.match(epic.calls(), /issue close 7 -R o\/r -c Done on epic\/x: https:\/\/github.com\/o\/r\/pull\/5/)
+  const main = stubGh({ body })
+  main.run(['--merge'])
+  assert.doesNotMatch(main.calls(), /issue close/)
 })
