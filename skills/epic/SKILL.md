@@ -45,8 +45,6 @@ The dispatch hook enforces the cap by weight: wait for a handback. It adds pace 
 is the recommended way to run a local suite, in the Bash tool with `timeout: 600000`, on the changed files only; CI runs the full suite, the seeds and coverage. One at a time for anything that takes the Docker lock or times a run. Before a wave starts, add it to `waves.json`
 (`{"w1": {"from": "<ISO now>", "budgetUnits": N}}`) and close it with `"to"` when its last PR merges. `budgetUnits` is cost
 units: the sum of the wave's agents' role targets at first, then from the ledger.
-The hook also refuses a dispatch under `disk_floor_gb` free. At each wave boundary run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/clean.mjs" --apply`.
 
 **Sharpen first** (`references/pace.md`). The pilot also measures the loop: after its handback, a review of
 `ledger.mjs <session-dir> --time` names what will repeat N times and its cost each time; the tools that cut it come
