@@ -137,8 +137,8 @@ A project's own file lives in that project, never here.
   `disk_floor_gb` free (the `machine` section, default 20; decimals are fine, `0` turns the floor off, a negative or
   non-number falls back to 20 with a line on stderr), saying the free GB and the command to run:
   `node scripts/clean.mjs`, which lists, and with `--apply` removes, the worktrees of the clones whose branch is gone
-  from the remote or merged into the default (clean, unlocked, untouched for 2 hours, HEAD on a remote branch) and the Temp
-  folders matching the project config's `## clean` `temp_patterns` (globs, comma separated) that nothing has written
+  from the remote or merged into the default (clean, unlocked, untouched for 2 hours, HEAD on a remote branch) and
+  the Temp folders matching the project config's `## clean` `temp_patterns` (globs, comma separated) that nothing has written
   in for 2 hours, never anything under `keep` and never Docker (`docker volume prune` deletes databases). The
   orchestrator runs it at each wave boundary. `BATON_DISK_FLOOR_GB` overrides the floor. A `SessionStart` hook,
   `scripts/session-pull.mjs`, fast-forwards the plugin's own folder when it is a repository of its own, on `main` and
