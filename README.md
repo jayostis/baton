@@ -133,18 +133,18 @@ A project's own file lives in that project, never here.
   dispatch hook refreshes from the project config (the plugin's options are not in the Bash tool's environment), else from
   the machine; with none readable, one slot. `node scripts/machine.mjs` prints the limits. `BATON_MACHINE=0` turns the
   hook off and `heavy.sh` into a plain exec.
-- **The disk**: the same hook refuses any dispatch when the drive holding the clones root has less than
-  `disk_floor_gb` free (the `machine` section, default 20; decimals are fine, `0` turns the floor off, a negative or
-  non-number falls back to 20 with a line on stderr), saying the free GB and the command to run:
-  `node scripts/clean.mjs`, which lists, and with `--apply` removes, the worktrees of the clones whose branch is gone
-  from the remote or merged into the default (clean, unlocked, untouched for 2 hours, HEAD on a remote branch) and
-  the Temp folders matching the project config's `## clean` `temp_patterns` (globs, comma separated) that nothing has written
-  in for 2 hours, never anything under `keep` and never Docker (`docker volume prune` deletes databases). The
-  orchestrator runs it at each wave boundary. `BATON_DISK_FLOOR_GB` overrides the floor. A `SessionStart` hook,
-  `scripts/session-pull.mjs`, fast-forwards the plugin's own folder when it is a repository of its own, on `main` and
-  clean, within 5 s, and says nothing; it trusts `origin/main` of the plugin's own clone. `BATON_SESSION_PULL=0` turns
-  it off. Baton's own tests make their Temp folders under one `baton-tmp-` parent per test file and remove it when the
-  file ends; `BATON_TEST_KEEP=1` (test-only) leaves it.
+- **The disk**: the same hook refuses any dispatch when the drive holding the clones root has less than `disk_floor_gb`
+  free (the `machine` section, default 20; decimals are fine, `0` turns the floor off, a negative or non-number falls
+  back to 20 with a line on stderr), saying the free GB and the command to run: `node scripts/clean.mjs`, which lists,
+  and with `--apply` removes, the worktrees of the clones whose branch is gone from the remote or merged into the
+  default (clean, unlocked, untouched for 2 hours, HEAD on a remote branch) and the Temp folders matching the project
+  config's `## clean` `temp_patterns` (globs, comma separated) that nothing has written in for 2 hours, never anything
+  under `keep` and never Docker (`docker volume prune` deletes databases). The orchestrator runs it at each wave
+  boundary. `BATON_DISK_FLOOR_GB` overrides the floor. A `SessionStart` hook, `scripts/session-pull.mjs`, fast-forwards
+  the plugin's own folder when it is a repository of its own, on `main` and clean, within 5 s, and says nothing; it
+  trusts `origin/main` of the plugin's own clone. `BATON_SESSION_PULL=0` turns it off. Baton's own tests make their Temp
+  folders under one `baton-tmp-` parent per test file and remove it when the file ends; `BATON_TEST_KEEP=1` (test-only)
+  leaves it.
 - **Pace**, `references/pace.md`: sharpen from the first step, and mark time without becoming the slow part. In an epic the
   hooks and scripts that already run append events (`dispatch`, `launched`, `handback`, `heavy-wait`, `heavy-start`,
   `heavy-end`, `ci-wait-start`, `ci-wait-end`, `merge`, and `scripts/mark.mjs <label> [k=v...]` by hand) to
