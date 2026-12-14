@@ -87,6 +87,16 @@ test('pull: a folder in another repository or in none is not pulled; a fetch get
   assert.equal(slow.calls.some((c) => c.args.includes('merge')), false, 'no merge after a failed fetch')
 })
 
+test('whyNot: paths differing only in case are one folder on Windows and two elsewhere', () => {
+  const at = (top) => fakeRun([
+    { cmd: 'git', match: (a) => a.includes('--show-toplevel'), result: { out: top } },
+    { cmd: 'git', match: (a) => a.includes('symbolic-ref'), result: { out: 'main' } },
+    { cmd: 'git', match: (a) => a.includes('status'), result: { out: '' } },
+  ])
+  assert.equal(whyNot('/x/plugin', at('/X/Plugin'), true), null)
+  assert.equal(whyNot('/x/plugin', at('/X/Plugin'), false), 'not a repository of its own')
+})
+
 test('the hook: pulls and prints nothing, even outside a repository; BATON_SESSION_PULL=0 turns it off', () => {
   const p = plugin()
   const hook = (dir, env = {}) => spawnSync(process.execPath, [script], {

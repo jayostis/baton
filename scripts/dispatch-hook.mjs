@@ -6,8 +6,8 @@
 // the agents a restart killed have no `finished` either, so they count until their 90 quiet minutes are up.
 //
 // A dispatch is refused whatever its weight when the drive holding the clones root has less than `disk_floor_gb` free
-// (the machine section, default 20), saying the free GB and scripts/clean.mjs. An unreadable free space lets it
-// through.
+// (the machine section, default 20; 0 is off), saying the free GB and scripts/clean.mjs. An unreadable free space
+// lets it through.
 //
 // A heavy agent for a step (the wave and step key of its description) whose heavy agent is still writing is refused,
 // whatever the caps. One agent whose description key is `sharpen` runs past the caps. The hook fails open: any error reading or parsing
@@ -75,6 +75,7 @@ if (process.argv[1] && basename(process.argv[1]) === 'dispatch-hook.mjs') {
   try {
     if (input.tool_name !== 'Agent' || machineOff() || !inEpic(input.session_id)) process.exit(0)
     const lim = limits({ config: readMachineSection(process.env, input.cwd) })
+    if (lim.disk_floor_note) console.error(`baton dispatch hook: ${lim.disk_floor_note}`)
     try { writeLimitsFile({ ...lim, clones_root: readClonesRoot(process.env, input.cwd) }) } catch {}
     const sessionDir = input.transcript_path ? String(input.transcript_path).replace(/\.jsonl$/, '') : null
     const running = sessionDir ? runningAgents(sessionDir, { exceptToolUse: input.tool_use_id }) : []

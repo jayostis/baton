@@ -142,11 +142,12 @@ export function apply(p, { run = realRun, remove = removeFolder } = {}) {
   for (const dir of new Set(p.worktrees.map((w) => w.dir))) run('git', ['-C', dir, 'worktree', 'prune'])
   for (const t of p.temp) {
     try {
-      if (remove(t.path) === false) { lines.push(`already gone temp ${t.path}`); continue }
+      if (remove(t.path) === false) { lines.push(`temp ${t.path}: already gone`); continue }
+      if (existsSync(t.path)) { lines.push(`temp ${t.path}: skipped (left behind)`); continue }
       freed += t.bytes
-      lines.push(`removed temp ${t.path} (${gb(t.bytes)} GB)`)
+      lines.push(`temp ${t.path}: removed`)
     } catch (e) {
-      lines.push(`skipped temp ${t.path}: ${e.code ?? e.message}; in use, and what it let go of is gone`)
+      lines.push(`temp ${t.path}: skipped (${e.code ?? e.message})`)
     }
   }
   return { lines, freed }

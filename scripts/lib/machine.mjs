@@ -65,22 +65,26 @@ const positive =(v) => (/^\d+$/.test(String(v ?? '')) && Number(v) > 0 ? Number(
 
 // heavy_slots: one per four logical cpus and one per 4 GB of memory beyond a 4 GB reserve for the sessions, whichever is
 // fewer, at least one. heavy_agents: one more than the slots, so a heavy agent is always starting or finishing while the
-// others run. light_agents: 10. disk_floor_gb: 20, the free space below which the dispatch hook refuses. The config's
-// value wins, and BATON_HEAVY_SLOTS / _AGENTS / BATON_LIGHT_AGENTS over it.
+// others run. light_agents: 10. disk_floor_gb: 20, the free GB below which the dispatch hook refuses; 0 turns the floor
+// off, decimals are fine, and a value that is negative or not a number is replaced by 20 with a `disk_floor_note`. The
+// config's value wins, and BATON_HEAVY_SLOTS / _AGENTS / BATON_LIGHT_AGENTS / BATON_DISK_FLOOR_GB over it.
 export function limits({ config = {}, env = process.env, cpuCount = cpus().length, memBytes = totalmem() } = {}) {
   const gb = memBytes / 2 ** 30
   const byMachine = Math.max(1, Math.min(Math.floor(cpuCount / 4), Math.floor((gb - 4) / 4)))
   const heavy_slots = positive(env.BATON_HEAVY_SLOTS) ?? positive(config.heavy_slots) ?? byMachine
   const heavy_agents = positive(env.BATON_HEAVY_AGENTS) ?? positive(config.heavy_agents) ?? heavy_slots + 1
   const light_agents = positive(env.BATON_LIGHT_AGENTS) ?? positive(config.light_agents) ?? 10
-  const disk_floor_gb = positive(env.BATON_DISK_FLOOR_GB) ?? positive(config.disk_floor_gb) ?? 20
-  return { heavy_slots, heavy_agents, light_agents, disk_floor_gb, cpus: cpuCount }
+  const sources = [['BATON_DISK_FLOOR_GB', env.BATON_DISK_FLOOR_GB], ['disk_floor_gb', config.disk_floor_gb]]
+  const [floorName, floorGiven] = sources.find(([, v]) => v !== undefined && String(v) !== '') ?? []
+  const floor = /^\d+(\.\d+)?$/.test(String(floorGiven ?? '').trim()) ? Number(floorGiven) : null
+  const disk_floor_gb = floor ?? 20
+  const disk_floor_note = floorGiven !== undefined && floor === null
+    ? `${floorName} "${floorGiven}" is negative or not a number: the floor is 20 GB` : undefined
+  return { heavy_slots, heavy_agents, light_agents, disk_floor_gb, disk_floor_note, cpus: cpuCount }
 }
 
-// Free space, in GB, on the drive holding `path` (its nearest existing parent): BATON_FREE_GB stands in for the
-// reading in tests; null when it cannot be read.
-export function freeGb(path, env = process.env) {
-  if (env.BATON_FREE_GB && Number.isFinite(Number(env.BATON_FREE_GB))) return Number(env.BATON_FREE_GB)
+// Free space, in GB, on the drive holding `path` (its nearest existing parent); null when it cannot be read.
+export function freeGb(path) {
   try {
     let p = path
     while (p && !existsSync(p) && dirname(p) !== p) p = dirname(p)

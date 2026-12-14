@@ -17,7 +17,6 @@ import { eventOf } from '../scripts/events-hook.mjs'
 import { dispatch, render, reviewCall } from '../scripts/dispatch.mjs'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
-const tmp = (p = 'ev-') => tempDir(p)
 const quiet = (fn) => {
   const log = console.log
   const out = []
@@ -29,7 +28,7 @@ const quiet = (fn) => {
 // ---- the writer
 
 test('concurrent appends from separate processes interleave whole lines, none lost', async () => {
-  const file = join(tmp(), 'baton-events.jsonl')
+  const file = join(tempDir('ev-'), 'baton-events.jsonl')
   const run = (n) => new Promise((resolve) => {
     const p = spawn(process.execPath, ['-e', `
       import(${JSON.stringify('file:///' + script('lib/events.mjs'))}).then(({ appendEvent }) => {
@@ -45,18 +44,18 @@ test('concurrent appends from separate processes interleave whole lines, none lo
 })
 
 test('a missing session folder is created, a failed write returns false, and the record carries at and kind', () => {
-  const file = join(tmp(), 'nope', 'deeper', EVENTS_FILE)
+  const file = join(tempDir('ev-'), 'nope', 'deeper', EVENTS_FILE)
   assert.equal(appendEvent(file, { kind: 'mark', session: 's' }), true)
   const [e] = readEvents(file)
   assert.equal(e.kind, 'mark')
   assert.ok(Date.parse(e.at))
-  const blocked = join(tmp(), 'file')
+  const blocked = join(tempDir('ev-'), 'file')
   writeFileSync(blocked, '')
   assert.equal(appendEvent(join(blocked, 'x', EVENTS_FILE), { kind: 'mark' }), false, 'a path under a file cannot be written, and does not throw')
 })
 
 test('a hook writes beside the session; a script finds the folder by the session id, else the machine-wide file', () => {
-  const root = tmp()
+  const root = tempDir('ev-')
   assert.equal(eventsPath({ transcript_path: join(root, 'p', 's1.jsonl') }), join(root, 'p', 's1', EVENTS_FILE))
   assert.match(eventsPath({ session_id: 's1' }, root), /machine.s1\.events\.jsonl$/)
   const config = join(root, 'cfg')
@@ -70,7 +69,7 @@ test('a hook writes beside the session; a script finds the folder by the session
 })
 
 test('event.mjs and mark.mjs append k=v pairs, number only what the key says is a number, and honour BATON_EVENTS=0', () => {
-  const file = join(tmp(), 'e.jsonl')
+  const file = join(tempDir('ev-'), 'e.jsonl')
   const env = { ...process.env, BATON_EVENTS_FILE: file, BATON_EVENTS: '', BATON_MACHINE: '' }
   assert.equal(spawnSync(process.execPath, [script('event.mjs'), 'merge', 'repo=a/b', 'pr=12', 'head=1234567'], { env }).status, 0)
   assert.equal(spawnSync(process.execPath, [script('mark.mjs'), 'wave-start', 'wave=w2'], { env, encoding: 'utf8' }).stdout.trim(), 'marked wave-start')
@@ -92,7 +91,7 @@ test('the hooks log a dispatch (role, weight, model, step), the id it launched a
   assert.deepEqual(eventOf('launched', { tool_name: 'Agent', tool_use_id: 't1', tool_response: { status: 'async_launched', agentId: 'A1' } }).fields, { tool_use_id: 't1', agent: 'A1', status: 'async_launched' })
   assert.equal(eventOf('handback', { agent_id: 'A1' }).fields.agent, 'A1')
   assert.equal(eventOf('dispatch', { tool_name: 'Bash' }), null)
-  const root = tmp()
+  const root = tempDir('ev-')
   const run = (mode, input, env = {}) => spawnSync(process.execPath, [script('events-hook.mjs'), mode], { input: JSON.stringify({ session_id: 's', transcript_path: join(root, 's.jsonl'), ...input }), env: { ...process.env, BATON_EPIC: '1', BATON_EVENTS: '', ...env }, encoding: 'utf8' })
   assert.equal(run('dispatch', { tool_name: 'Agent', tool_use_id: 't1', tool_input: { description: 'builder: w1 s01 x', model: 'sonnet' } }).status, 0)
   run('launched', { tool_name: 'Agent', tool_use_id: 't1', tool_response: { status: 'async_launched', agentId: 'A1' } })
@@ -113,7 +112,7 @@ const result = (sec, id) => JSON.stringify({ type: 'user', timestamp: at(sec), m
 const prompt = (sec, text) => JSON.stringify({ type: 'user', timestamp: at(sec), message: { role: 'user', content: text } })
 
 test('the time split: wall, tool and model seconds, by kind, the five longest calls, parallel calls counted once', () => {
-  const path = join(tmp(), 'agent-a.jsonl')
+  const path = join(tempDir('ev-'), 'agent-a.jsonl')
   writeFileSync(path, [
     prompt(0, '1. x'),
     use(2, 'g', 'Bash', { command: 'cd /w && git log --oneline | head -3' }), result(5, 'g'),
@@ -132,7 +131,7 @@ test('the time split: wall, tool and model seconds, by kind, the five longest ca
   assert.deepEqual(Object.fromEntries(Object.entries(s.kinds).map(([k, v]) => [k, sec(v)])), { heavy: 59, ci: 99, git: 3, read: 1, other: 6 })
   assert.deepEqual(s.top.map((t) => [t.tool, t.seconds]), [['Bash', 100], ['Bash', 60], ['Write', 4], ['Bash', 3], ['Edit', 2]])
   assert.equal(s.top[0].text, 'bash /p/scripts/wait-ci.sh jayostis/baton 5')
-  assert.equal(timeSplit(join(tmp(), 'missing.jsonl')), null)
+  assert.equal(timeSplit(join(tempDir('ev-'), 'missing.jsonl')), null)
 })
 
 test('a call is heavy, CI wait, git, read or other by what it runs; a grep for a runner is not a run', () => {
@@ -152,7 +151,7 @@ test('a call is heavy, CI wait, git, read or other by what it runs; a grep for a
 })
 
 test('the orchestrator\'s gate.sh --merge calls whose result says merged stand in for merge events', () => {
-  const path = join(tmp(), 'sess.jsonl')
+  const path = join(tempDir('ev-'), 'sess.jsonl')
   writeFileSync(path, [
     use(10, 'm1', 'Bash', { command: 'G=/b/gate.sh; bash $G jayostis/r 12 --merge | tail -3 && bash $G jayostis/q 7 --merge | tail -3' }),
     JSON.stringify({ type: 'user', timestamp: at(20), message: { content: [{ type: 'tool_result', tool_use_id: 'm1', content: 'GATE PASSES\nmerged\n' }] } }),
@@ -173,7 +172,7 @@ const min = (m) => m * 60
 
 // Two builders in one wave overlap, each with one heavy run; a reviewer and a fix follow the first; the PR merges at 60.
 function fixture({ withEvents = true } = {}) {
-  const project = tmp('time-')
+  const project = tempDir('time-')
   const dir = join(project, 'sess')
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(project, 'sess.jsonl'), [
@@ -272,7 +271,7 @@ test('--pace counts fix rounds by reason across steps and flags a reason seen tw
 // ---- dispatch.mjs
 
 function config() {
-  const dir = tmp('cfg-')
+  const dir = tempDir('cfg-')
   const path = join(dir, 'project.md')
   writeFileSync(path, '# c\n\n## review_worktree\nA standing worktree.\n\n    bash C:\\t\\review-wt.sh <repo> <pr|sha|ref> [--partners] [--slot <n>]\n    bash C:\\t\\review-wt.sh cleanup\n\n## next\n    not this\n')
   return path
@@ -281,7 +280,8 @@ function config() {
 test('dispatch.mjs prints the description, model and the five lines, with the review call and its slot for a reviewer', () => {
   const env = { BATON_PROJECT_CONFIG: config() }
   const root = fileURLToPath(new URL('..', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '')
-  const b = dispatch({ role: 'builder', step: 'w3 s07b', subject: 'jayostis/r#9 the step', input: join(tmp(), 'step.md') }, { env })
+  const input = join(tempDir('ev-'), 'step.md')
+  const b = dispatch({ role: 'builder', step: 'w3 s07b', subject: 'jayostis/r#9 the step', input }, { env })
   assert.equal(b.description, 'builder: w3 s07b jayostis/r#9 the step')
   assert.deepEqual([b.model, b.effort], ['sonnet', 'high'])
   assert.equal(b.lines.length, 5)
@@ -307,7 +307,7 @@ test('dispatch.mjs leaves lines 4 and 5 of a cold-read blank, takes a fix round\
   assert.equal(c.lines[3], '')
   assert.equal(c.lines[4], '')
   assert.equal(c.model, null, 'a cold-read is not in the role table: the model is the project\'s call')
-  const findings = join(tmp(), 'findings.md')
+  const findings = join(tempDir('ev-'), 'findings.md')
   writeFileSync(findings, 'Reason: ci-red\nTest: npm test -- a.test.ts\nRerun: probe 1 rerun on abc1234\n\n1. a\n')
   const f = dispatch({ role: 'fix', step: 'w3 s07b', subject: 'jayostis/r#9 three findings', input: findings }, { env })
   assert.match(f.description, /^fix: w3 s07b ci-red jayostis\/r#9/)
@@ -319,7 +319,9 @@ test('dispatch.mjs leaves lines 4 and 5 of a cold-read blank, takes a fix round\
   assert.throws(() => dispatch({ role: 'builder', step: 'w3', subject: 'x' }, { env }), /not a wave and a step/)
   assert.match(dispatch({ role: 'builder', step: 'w10 s12b2', subject: 'part 2' }, { env }).description, /^builder: w10 s12b2 part 2/)
   assert.throws(() => dispatch({ role: 'nobody', step: 'w3 s07b', subject: 'x' }, { env }), /unknown role/)
-  assert.throws(() => dispatch({ role: 'builder', step: 'w3 s07b', subject: 'x' }, { env: {}, cwd: tmp() }), /no project config/)
+  const cwd = tempDir('ev-')
+  const refused = () => dispatch({ role: 'builder', step: 'w3 s07b', subject: 'x' }, { env: {}, cwd })
+  assert.throws(refused, /no project config/)
   const sharpen = dispatch({ role: 'sharpen', step: 'w1 s00', subject: 'the top sink' }, { env })
   assert.match(sharpen.lines[1], /skills\/epic\/builder\.md$/)
   const cli = spawnSync(process.execPath, [script('dispatch.mjs'), 'builder', 'w1 s01', 'sub'], { env: { ...process.env, ...env }, encoding: 'utf8' })
@@ -330,7 +332,7 @@ test('dispatch.mjs leaves lines 4 and 5 of a cold-read blank, takes a fix round\
 
 test('dispatch.mjs refuses a findings file past ten findings or without its Test and Rerun lines, and a step file that cites a line number', () => {
   const env = { BATON_PROJECT_CONFIG: config() }
-  const file = (text) => { const p = join(tmp(), 'f.md'); writeFileSync(p, text); return p }
+  const file = (text) => { const p = join(tempDir('ev-'), 'f.md'); writeFileSync(p, text); return p }
   const head = 'Reason: review\nTest: node --test test/a.test.mjs\nRerun: none of the probes; the head moved\n\n'
   const items = (n) => Array.from({ length: n }, (_, i) => `${i + 1}. finding ${i + 1}\n   quoted: "x"\n`).join('')
   assert.equal(dispatch({ role: 'fix', step: 'w1 s01', subject: 'x', input: file(head + items(10)) }, { env }).lines.length, 5)
@@ -345,7 +347,7 @@ test('dispatch.mjs refuses a findings file past ten findings or without its Test
 
 test('dispatch.mjs: a step file of kind page needs --approved, the text the maintainer approved, which it puts on the prompt', () => {
   const env = { BATON_PROJECT_CONFIG: config() }
-  const dir = tmp()
+  const dir = tempDir('ev-')
   const step = join(dir, 'step.md')
   writeFileSync(step, '# Status page\nkind: page\n\nDraft the status page.\n')
   assert.throws(() => dispatch({ role: 'builder', step: 'w2 s05', subject: 'status page', input: step }, { env }), /kind: page.*--approved/)
@@ -371,7 +373,7 @@ const bashIt = haveBash ? test : test.skip
 const heavyEnv = (d, file, extra = {}) => ({ ...process.env, BATON_HEAVY_DIR: d.replace(/\\/g, '/'), BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_EVENTS: '', BATON_HEAVY_HELD: '', BATON_EVENTS_FILE: file.replace(/\\/g, '/'), BATON_HEAVY_POLL: '0.2', ...extra })
 
 bashIt('heavy.sh records the command, its wall seconds, its exit code and its cpu: bash\'s children where it counts them, else the machine\'s', () => {
-  const d = tmp('hv-')
+  const d = tempDir('hv-')
   const file = join(d, 'e.jsonl')
   const spin = ['bash', '-c', 'i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done; exit 3']
   const r = spawnSync(BASH, [script('heavy.sh'), ...spin], { env: heavyEnv(d, file, { BATON_HEAVY_TIMES: '1' }), encoding: 'utf8' })
@@ -392,7 +394,7 @@ bashIt('heavy.sh records the command, its wall seconds, its exit code and its cp
 })
 
 bashIt('heavy.sh records the seconds it waited for a slot, as heavy-wait and on heavy-start and heavy-end', async () => {
-  const d = tmp('hv-')
+  const d = tempDir('hv-')
   const file = join(d, 'e.jsonl')
   const holder = spawn(BASH, [script('heavy.sh'), 'sleep', '2'], { env: heavyEnv(d, join(d, 'holder.jsonl')), stdio: 'ignore' })
   for (let i = 0; i < 50 && !existsSync(join(d, 'slot-1', 'pid')); i++) await new Promise((r) => setTimeout(r, 100))

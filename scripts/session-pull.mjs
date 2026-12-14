@@ -10,9 +10,12 @@ import { run as realRun, isMain } from './lib/exec.mjs'
 export const FETCH_MS = 5000
 
 // Why the folder is left alone, or null when it may be pulled.
-export function whyNot(dir, run = realRun) {
+export function whyNot(dir, run = realRun, windows = process.platform === 'win32') {
   const top = run('git', ['-C', dir, 'rev-parse', '--show-toplevel'])
-  const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase()
+  const norm = (p) => {
+    const path = String(p).replace(/\\/g, '/').replace(/\/$/, '')
+    return windows ? path.toLowerCase() : path
+  }
   if (!top.ok || norm(top.out) !== norm(dir)) return 'not a repository of its own'
   const branch = run('git', ['-C', dir, 'symbolic-ref', '--short', '-q', 'HEAD'])
   if (!branch.ok || branch.out !== 'main') return 'not on main'

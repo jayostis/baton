@@ -82,6 +82,11 @@ test('clones: from a folder that is no repository, the clones folder comes from 
   writeFileSync(limits, JSON.stringify({ heavy_slots: 1, clones_root: `${root}/clones` }))
   assert.match(run([], away, { BATON_MACHINE_FILE: limits }).stdout, /beta is on side/)
   assert.match(run(['--pull', 'owner/nothing'], away, { BATON_CLONES_ROOT: `${root}/clones` }).stdout, /no clone of owner\/nothing under/)
+  const odd = (spec, flag = '--pull') => run([flag, spec, ...(flag === '--merged' ? ['feat', 'abc'] : [])], away,
+    { BATON_CLONES_ROOT: `${root}/clones` }).stdout
+  for (const spec of ['alpha', 'owner/', '/alpha', 'a/b/c']) assert.match(odd(spec), /is not <owner>\/<repo>/, spec)
+  assert.match(odd('alpha', '--merged'), /"alpha" is not <owner>\/<repo>: none removed/)
+  assert.match(odd('owner/al.ha'), /no clone of owner\/al\.ha under/, 'a dot is not a wildcard')
 })
 
 test('clones: a clone whose git config names baton.homeBranch is home on it, and is not pulled', () => {

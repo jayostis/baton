@@ -83,7 +83,7 @@ function session() {
   const env = {
     ...process.env, BATON_HOME: base, BATON_EPIC: '1', BATON_MACHINE: '', BATON_PROJECT_CONFIG: '',
     BATON_HEAVY_SLOTS: '2', BATON_HEAVY_AGENTS: '3', BATON_LIGHT_AGENTS: '10', BATON_MACHINE_FILE: machineFile,
-    BATON_EVENTS: '0', BATON_FREE_GB: '500',
+    BATON_EVENTS: '0', BATON_DISK_FLOOR_GB: '0',
   }
   const run = (description, e = {}, input = {}) => {
     const r = spawnSync(process.execPath, [script('dispatch-hook.mjs')], {
@@ -185,7 +185,14 @@ test('disk floor: a dispatch is refused below disk_floor_gb (default 20), naming
   assert.equal(lim().disk_floor_gb, 20)
   assert.equal(lim({ config: { disk_floor_gb: '35' } }).disk_floor_gb, 35)
   assert.equal(lim({ config: { disk_floor_gb: '35' }, env: { BATON_DISK_FLOOR_GB: '5' } }).disk_floor_gb, 5)
-  assert.equal(lim({ config: { disk_floor_gb: 'lots' } }).disk_floor_gb, 20, 'junk is ignored')
+  assert.equal(lim({ config: { disk_floor_gb: '0' } }).disk_floor_gb, 0, '0 turns the floor off')
+  assert.equal(lim({ env: { BATON_DISK_FLOOR_GB: '2.5' } }).disk_floor_gb, 2.5, 'decimals')
+  for (const bad of ['lots', '-1', '1e3', '2.']) {
+    const r = lim({ config: { disk_floor_gb: bad } })
+    assert.equal(r.disk_floor_gb, 20, `${bad} falls back to 20`)
+    assert.match(r.disk_floor_note, /disk_floor_gb ".*" is negative or not a number: the floor is 20 GB/)
+  }
+  assert.equal(lim().disk_floor_note, undefined)
   const blocks = (over) => verdict(dispatch, { epic: true, running: [], lim: lim(), ...over }).block
   const low = verdict(dispatch, { epic: true, running: [], lim: lim(), free: 12.34 })
   assert.equal(low.block, true, 'a light agent too')
@@ -195,23 +202,28 @@ test('disk floor: a dispatch is refused below disk_floor_gb (default 20), naming
   assert.equal(blocks({ free: 20 }), false, 'at the floor passes')
   assert.equal(blocks({ free: null }), false, 'unreadable free space lets it through')
   assert.equal(blocks({ lim: lim({ config: { disk_floor_gb: '10' } }), free: 12 }), false)
+  assert.equal(blocks({ lim: lim({ config: { disk_floor_gb: '0' } }), free: 0 }), false, 'floor 0 is off')
   assert.equal(blocks({ epic: false, free: 1 }), false, 'outside an epic')
   assert.equal(blocks({ env: { BATON_MACHINE: '0' }, free: 1 }), false)
 })
 
-test('disk floor, as the hook runs: BATON_FREE_GB stands in for the reading, the config sets the floor', () => {
+test('disk floor, as the hook runs: the config and BATON_DISK_FLOOR_GB set the floor on the real free space', () => {
   const s = session()
   const config = join(s.base, 'project.md')
-  writeFileSync(config, '## machine\ndisk_floor_gb: 10\n')
-  const refused = s.run('builder: s1', { BATON_FREE_GB: '7' })
+  const floor = (e = {}) => s.run('builder: s1', { BATON_DISK_FLOOR_GB: '', BATON_PROJECT_CONFIG: config, ...e })
+  const set = (gb) => writeFileSync(config, `## machine\ndisk_floor_gb: ${gb}\n`)
+  set('99999999')
+  const refused = floor()
   assert.equal(refused.status, 2)
-  assert.match(refused.stderr, /7\.0 GB free/)
-  assert.match(refused.stderr, /floor of 20 GB/)
-  const at = (gb) => s.run('builder: s1', { BATON_FREE_GB: gb, BATON_PROJECT_CONFIG: config }).status
-  assert.equal(at('7'), 2, 'below the configured 10')
-  assert.equal(at('12'), 0, 'above the configured 10, below the default 20')
-  assert.equal(s.run('builder: s1', { BATON_FREE_GB: '7', BATON_MACHINE: '0' }).status, 0)
-  const real = freeGb(s.base, {})
+  assert.match(refused.stderr, /GB free on the drive holding the clones, below the floor of 99999999 GB/)
+  assert.equal(floor({ BATON_DISK_FLOOR_GB: '0' }).status, 0, 'the variable beats the config')
+  set('0')
+  assert.equal(floor().status, 0, '0 is off')
+  set('lots')
+  const junk = floor()
+  assert.match(junk.stderr, /is negative or not a number: the floor is 20 GB/)
+  assert.equal(s.run('builder: s1', { BATON_DISK_FLOOR_GB: '99999999', BATON_MACHINE: '0' }).status, 0)
+  const real = freeGb(s.base)
   assert.ok(real > 0 && Number.isFinite(real), `a real reading: ${real}`)
-  assert.equal(freeGb(join(s.base, 'not', 'there'), {}), real, 'the nearest existing parent, same drive')
+  assert.equal(freeGb(join(s.base, 'not', 'there')), real, 'the nearest existing parent, same drive')
 })

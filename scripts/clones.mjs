@@ -65,9 +65,12 @@ export function mainClones(root, run = realRun) {
 }
 
 // The clones of <owner/repo> among `clones`: the one whose remote names it, else the folder of that name.
+const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const specOk = (spec) => /^[^/\s]+\/[^/\s]+$/.test(String(spec ?? ''))
+
 function clonesOf(clones, spec, run) {
   const [owner, name] = spec.split('/')
-  const remoteOf = new RegExp(`[:/]${owner}/${name}(\\.git)?/?$`, 'i')
+  const remoteOf = new RegExp(`[:/]${escaped(owner)}/${escaped(name)}(\\.git)?/?$`, 'i')
   return clones.map((c) => {
     const remotes = run('git', ['-C', c.dir, 'remote', '-v']).out.split(/\r?\n/).map((l) => l.split(/\s+/))
       .filter((p) => p[1] && remoteOf.test(slash(p[1])))
@@ -78,8 +81,9 @@ function clonesOf(clones, spec, run) {
 // The lines for what a merge leaves behind in the clone of <owner/repo>: see the header.
 export function removeMerged(cwd, spec, branch, head, { run = realRun, env = process.env, tmp = tmpdir() } = {}) {
   const root = findRoot(cwd, { env, run })
-  if (!root || !existsSync(root)) return [`worktrees: cannot find the folder that holds the clones: none removed`]
+  if (!root || !existsSync(root)) return ['worktrees: cannot find the folder that holds the clones: none removed']
   if (!branch || !head) return []
+  if (!specOk(spec)) return [`worktrees: "${spec}" is not <owner>/<repo>: none removed`]
   const lines = []
   const keepList = readClean(env, cwd).keep
   const found = clonesOf(mainClones(root, run), spec, run)
@@ -126,7 +130,8 @@ export function report(cwd, { pull = null, run = realRun, env = process.env } = 
     if (c.branch === c.base) continue
     lines.push(c.branch ? `main clone ${c.name} is on ${c.branch}, not ${c.base}: ${c.dir}` : `main clone ${c.name} is detached at ${c.sha}, not on ${c.base}: ${c.dir}`)
   }
-  if (pull) {
+  if (pull && !specOk(pull)) lines.push(`clones: "${pull}" is not <owner>/<repo>: nothing pulled`)
+  else if (pull) {
     let found = false
     for (const { c, remote } of clonesOf(clones, pull, run)) {
       found = true

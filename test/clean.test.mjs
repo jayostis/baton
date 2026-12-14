@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { plan, apply, describe, nameMatcher, readClean, MIN_AGE_MS } from '../scripts/clean.mjs'
 import { run } from '../scripts/lib/exec.mjs'
 import { removeFolder } from '../scripts/lib/worktrees.mjs'
@@ -193,8 +193,8 @@ test('temp: a matching, old, unkept folder goes; the rest stay, with why; --appl
       return removeFolder(path)
     },
   })
-  assert.match(r.lines.join('\n'), /removed temp .*cascade-evals-old/)
-  assert.match(r.lines.join('\n'), /skipped temp .*cascade-evals-stuck: EBUSY/)
+  assert.match(r.lines.join('\n'), /temp .*cascade-evals-old: removed/)
+  assert.match(r.lines.join('\n'), /temp .*cascade-evals-stuck: skipped \(EBUSY\)/)
   assert.equal(r.freed, 1000)
   const left = readdirSync(l.tmp).sort()
   const stays = old.filter((n) => n !== 'cascade-evals-old')
@@ -230,7 +230,7 @@ test('the command: lists, removes with --apply, reads the config, says when it h
   assert.match(listed.stdout, /run with --apply/)
   assert.equal(existsSync(`${l.tmp}/cascade-evals-old`), true)
   const done = go('--apply')
-  assert.match(done.stdout, /removed temp .*cascade-evals-old/)
+  assert.match(done.stdout, /temp .*cascade-evals-old: removed/)
   assert.deepEqual(readdirSync(l.tmp), ['keep-me'])
   const noClones = { ...env, BATON_CLONES_ROOT: '', BATON_PROJECT_CONFIG: '' }
   const lost = spawnSync(process.execPath, [script], { cwd: tmpdir(), encoding: 'utf8', env: noClones })
@@ -245,12 +245,14 @@ test('removeFolder: a gone path is reported gone; any other lstat failure throws
   const p = { worktrees: [], temp: [{ path: `${base}/x`, bytes: 7 }, { path: `${base}/gone`, bytes: 9 }] }
   mkdirSync(`${base}/x`)
   const r = apply(p, { remove: (path) => removeFolder(path, { lstat: path.endsWith('/x') ? eperm : undefined }) })
-  assert.match(r.lines.join('\n'), /skipped temp .*\/x: EPERM/)
-  assert.match(r.lines.join('\n'), /already gone .*\/gone/)
-  assert.doesNotMatch(r.lines.join('\n'), /removed temp/)
+  assert.match(r.lines.join('\n'), /temp .*\/x: skipped \(EPERM\)/)
+  assert.match(r.lines.join('\n'), /temp .*\/gone: already gone/)
+  assert.doesNotMatch(r.lines.join('\n'), /: removed/)
   assert.equal(r.freed, 0)
   assert.equal(existsSync(`${base}/x`), true)
-  rmSync(base, { recursive: true, force: true })
+  const left = apply({ worktrees: [], temp: [{ path: `${base}/x`, bytes: 7 }] }, { remove: () => true })
+  assert.match(left.lines.join('\n'), /x: skipped \(left behind\)/)
+  assert.equal(left.freed, 0, 'freed counts only folders actually removed')
 })
 
 test('removeFolder: a path that is itself a link is unlinked, and nothing it points at is touched', () => {
@@ -265,16 +267,33 @@ test('removeFolder: a path that is itself a link is unlinked, and nothing it poi
   assert.equal(existsSync(`${base}/entry`), false)
   assert.equal(existsSync(`${base}/target/link/o.txt`), true, 'a link inside what the path pointed at is left in place')
   assert.equal(existsSync(`${base}/target/inner/f.txt`), true)
-  rmSync(base, { recursive: true, force: true })
 })
 
-test('a test file removes every Temp folder it makes, pass or fail', () => {
-  const sandbox = tempDir('sandbox-')
-  const env = { ...process.env, TEMP: sandbox, TMP: sandbox, TMPDIR: sandbox }
-  delete env.NODE_TEST_CONTEXT
-  const file = fileURLToPath(new URL('./walk.test.mjs', import.meta.url))
-  const r = spawnSync(process.execPath, ['--test', file], { encoding: 'utf8', env })
-  assert.match(r.stdout, /ℹ pass [1-9]/)
-  assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.deepEqual(readdirSync(sandbox), [])
+
+test('a test file makes its Temp folders under one baton-tmp- parent, and leaves none, pass or fail', () => {
+  const lib = pathToFileURL(fileURLToPath(new URL('./lib/temp.mjs', import.meta.url))).href
+  const failing = join(tempDir('failing-'), 'fails.test.mjs')
+  writeFileSync(failing, `import { test } from 'node:test'\nimport { tempDir } from '${lib}'\n` +
+    "test('fails', () => { tempDir('x-'); throw new Error('red') })\n")
+  const walk = fileURLToPath(new URL('./walk.test.mjs', import.meta.url))
+  const inSandbox = (file, env = {}) => {
+    const sandbox = tempDir('sandbox-')
+    const childEnv = { ...process.env, TEMP: sandbox, TMP: sandbox, TMPDIR: sandbox, ...env }
+    delete childEnv.NODE_TEST_CONTEXT
+    const r = spawnSync(process.execPath, ['--test', file], { encoding: 'utf8', env: childEnv })
+    return { r, left: readdirSync(sandbox) }
+  }
+  const made = inSandbox(walk, { BATON_TEST_KEEP: '1' })
+  assert.match(made.r.stdout, /ℹ pass [1-9]/)
+  assert.equal(made.left.length, 1, 'one parent for the whole file')
+  assert.match(made.left[0], /^baton-tmp-/)
+  const passed = inSandbox(walk)
+  assert.match(passed.r.stdout, /ℹ pass [1-9]/)
+  assert.match(passed.r.stdout, /ℹ fail 0/)
+  assert.deepEqual(passed.left, [])
+  assert.equal(inSandbox(failing, { BATON_TEST_KEEP: '1' }).left.length, 1, 'the failing file made a folder')
+  const red = inSandbox(failing)
+  assert.match(red.r.stdout, /ℹ fail 1/)
+  assert.notEqual(red.r.status, 0)
+  assert.deepEqual(red.left, [])
 })

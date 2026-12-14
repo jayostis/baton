@@ -6,12 +6,13 @@ argument-hint: "<epic> | resume <epic> | retro <epic>"
 
 # /baton:epic
 
-You orchestrate: dispatch, read, gate, merge, log. You build nothing beyond a one-line edit. Read the ledger, not your impression of the spend.
+You orchestrate. You dispatch, read, gate, merge and log. You build nothing beyond a one-line edit. Read the ledger, not
+your impression of the spend.
 
 ## Start
 
 1. **Project config.** Read once: `${user_config.project_config}`, else `.baton/project.md` in the repo you are in.
-   Without one, ask and stop.
+   Without one, ask for it and stop.
 2. **Run folder** `<epic>/`: a name with no slash means `<run_folders>/<name>` from the config; a path is used as
    given. Without `run_folders`, ask. Working state only: `HANDOFF.md` (template
    `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`), `run.md`, `waves.json`, `steps/`, `notes/<step>.md`. `resume` reads
@@ -40,10 +41,12 @@ want a design call get Opus; nothing else does.
 
 **Waves.** Agents at once are capped by weight, heavy (builders, fixers) and light (readers, reviewers), from the
 project config's `machine` section else this machine (`node "${CLAUDE_PLUGIN_ROOT}/scripts/machine.mjs"` prints the caps).
-The dispatch hook enforces the cap by weight: wait for a handback. It also refuses one under `disk_floor_gb` free. It adds pace flags to a dispatch as context; act on them first. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh" <command>`
-is the recommended way to run a local suite, in the Bash tool with `timeout: 600000`, on the changed files only; CI runs the rest. One at a time for anything that takes the Docker lock or times a run. At each wave boundary run `node "${CLAUDE_PLUGIN_ROOT}/scripts/clean.mjs" --apply` (merged worktrees, Temp leftovers; never Docker). Before a wave starts, add it to `waves.json`
+The dispatch hook enforces the cap by weight: wait for a handback. It adds pace flags to a dispatch as context; act on them first. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/heavy.sh" <command>`
+is the recommended way to run a local suite, in the Bash tool with `timeout: 600000`, on the changed files only; CI runs the full suite, the seeds and coverage. One at a time for anything that takes the Docker lock or times a run. Before a wave starts, add it to `waves.json`
 (`{"w1": {"from": "<ISO now>", "budgetUnits": N}}`) and close it with `"to"` when its last PR merges. `budgetUnits` is cost
 units: the sum of the wave's agents' role targets at first, then from the ledger.
+The hook also refuses a dispatch under `disk_floor_gb` free. At each wave boundary run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/clean.mjs" --apply`.
 
 **Sharpen first** (`references/pace.md`). The pilot also measures the loop: after its handback, a review of
 `ledger.mjs <session-dir> --time` names what will repeat N times and its cost each time; the tools that cut it come
@@ -52,8 +55,10 @@ description key is `sharpen:` runs past the caps. At each wave boundary the top 
 
 **Dispatch.** Every general-purpose `Agent` call takes its prompt from
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs <role> "<step key>" "<subject>" [--input <file>] [--slot <n>]`, which prints the
-`description` to pass (`fix: w3 s07b words`: role key, step key, a fix's reason; the ledger reads them), the model and effort, the prompt's five lines and a reviewer's `review_worktree` call. Pass them as printed;
-the `PreToolUse` hook refuses an unnamed model. Then add only what the issue lacks (rulings, seam names, suites that cannot go green yet), once. Before dispatching a fix, name the code path that shows the behaviour.
+`description` to pass (`fix: w3 s07b words`: the role key, the step key, a fix's reason; the ledger reads role and step
+from it), the model and effort, the prompt's five lines and a reviewer's `review_worktree` call. Pass them as printed;
+the `PreToolUse` hook refuses an unnamed model. Then add only what the issue lacks (rulings, seam names,
+suites that cannot go green yet), once. Before dispatching a fix, name the code path that shows the behaviour.
 
 **Handback.** The agent ends with the block in `${CLAUDE_PLUGIN_ROOT}/references/handback.md`. Run
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/ledger.mjs <session-dir> --agent <id>`, paste its line above the block in
@@ -61,10 +66,12 @@ the `PreToolUse` hook refuses an unnamed model. Then add only what the issue lac
 Nothing goes to an agent that has handed back (the `SendMessage` hook refuses it); a fix round is a fresh agent.
 
 **CI.** One blocking command, run in the background by you (or by a `mechanical` agent when it is more than one
-command), using `bash ${CLAUDE_PLUGIN_ROOT}/scripts/wait-ci.sh <owner/repo> <pr>`. Nobody polls; no builder waits. Red goes to a fresh `fix` agent with a log excerpt, never to the builder.
+command), using `bash ${CLAUDE_PLUGIN_ROOT}/scripts/wait-ci.sh <owner/repo> <pr>`. Nobody polls; no
+builder waits. Red goes to a fresh `fix` agent with a log excerpt, never to the builder.
 
 **Review.** Every PR gets an independent reader, `reviewer.md`, read-only, returning a ranked list. New logic gets
-`review-new-logic`; a small or mechanical diff gets `review-small`; you may read a byte-identical regeneration, logged. Related PRs may share a reviewer. Its prompt names the red log, local runs and partner heads.
+`review-new-logic`; a small or mechanical diff gets `review-small`; a byte-identical regeneration may be read by
+you, logged. Related PRs may share one reviewer. Its prompt names the red log, the local runs and the partner heads.
 
 **Fix.** A fresh `fix` agent, brief `fix.md`, given the findings file and the branch, not the history. The findings
 file opens with `Reason: <word>` (words, test, review, ci-red, flake, conflict, other), which goes in the description,
@@ -72,7 +79,8 @@ then `Test: <targeted command>` and `Rerun: <probe results rerun on the head>`, 
 word for word; `dispatch.mjs` refuses it past ten findings or without those lines. Never `/baton:pr loop` in an epic.
 
 **Merge.** Only through `bash ${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh <owner/repo> <pr> [--merge --wait-main] [--allow <check>]...`,
-in the background, once reviewed and green. Running the epic is merge permission; never ask unless withdrawn. The gate reads state itself, never a review: confirm the head is the one reviewed (or a fix round's push it covered). `--allow` is only for a check a Depends-On partner's PR turns green. Pairs merge back to
+in the background, once reviewed and green. Running the epic is merge permission; never ask unless the maintainer
+withdrew it. The gate reads state itself, never a review: confirm the head is the one reviewed (or a fix round's push it covered). `--allow` is only for a check a Depends-On partner's PR turns green. Pairs merge back to
 back. The gate names the jobs the PR never ran (main only); with some, it waits on main's new head, exit 3 if red;
 else start the `wait-ci.sh --commit` line it prints. A red main is the next fix.
 A clone meant to sit off its default branch is marked `git config baton.homeBranch <branch>`; the guard and the clones report then treat it as home.
