@@ -143,7 +143,7 @@ export function apply(p, { run = realRun, remove = removeFolder } = {}) {
   for (const t of p.temp) {
     try {
       if (remove(t.path) === false) { lines.push(`temp ${t.path}: already gone`); continue }
-      if (existsSync(t.path)) { lines.push(`temp ${t.path}: skipped (left behind)`); continue }
+      if (existsSync(t.path)) { lines.push(`temp ${t.path}: skipped (ENOTEMPTY)`); continue }
       freed += t.bytes
       lines.push(`temp ${t.path}: removed`)
     } catch (e) {

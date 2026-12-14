@@ -64,10 +64,10 @@ export function mainClones(root, run = realRun) {
   return out
 }
 
-// The clones of <owner/repo> among `clones`: the one whose remote names it, else the folder of that name.
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const specOk = (spec) => /^[^/\s]+\/[^/\s]+$/.test(String(spec ?? ''))
 
+// The clones of <owner/repo> among `clones`: the one whose remote names it, else the folder of that name.
 function clonesOf(clones, spec, run) {
   const [owner, name] = spec.split('/')
   const remoteOf = new RegExp(`[:/]${escaped(owner)}/${escaped(name)}(\\.git)?/?$`, 'i')

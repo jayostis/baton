@@ -251,7 +251,7 @@ test('removeFolder: a gone path is reported gone; any other lstat failure throws
   assert.equal(r.freed, 0)
   assert.equal(existsSync(`${base}/x`), true)
   const left = apply({ worktrees: [], temp: [{ path: `${base}/x`, bytes: 7 }] }, { remove: () => true })
-  assert.match(left.lines.join('\n'), /x: skipped \(left behind\)/)
+  assert.match(left.lines.join('\n'), /x: skipped \(ENOTEMPTY\)/)
   assert.equal(left.freed, 0, 'freed counts only folders actually removed')
 })
 
@@ -268,7 +268,6 @@ test('removeFolder: a path that is itself a link is unlinked, and nothing it poi
   assert.equal(existsSync(`${base}/target/link/o.txt`), true, 'a link inside what the path pointed at is left in place')
   assert.equal(existsSync(`${base}/target/inner/f.txt`), true)
 })
-
 
 test('a test file makes its Temp folders under one baton-tmp- parent, and leaves none, pass or fail', () => {
   const lib = pathToFileURL(fileURLToPath(new URL('./lib/temp.mjs', import.meta.url))).href
