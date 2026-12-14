@@ -50,7 +50,7 @@ case "$1 $2" in
   "api graphql") echo 0 ;;
   "api repos/o/r/contents/.github/workflows?ref=abc123") echo .github/workflows/check.yml; echo .github/workflows/README.md ;;
   "api -H") case "$*" in *check.yml*) cat "${dir}/check.yml" ;; *) exit 1 ;; esac ;;
-  "repo view") echo main ;;
+  "repo view") case "$*" in *" -R "*) echo "unknown shorthand flag: 'R' in -R" >&2; exit 1 ;; *) echo main ;; esac ;;
   "issue view") case "$3" in 8) echo CLOSED ;; *) echo OPEN ;; esac ;;
   "issue close") ;;
   "pr merge") ${mergeExit === 0 ? 'echo "merged by stub"' : 'echo "GraphQL: Pull Request is not mergeable" >&2'}; exit ${mergeExit} ;;
