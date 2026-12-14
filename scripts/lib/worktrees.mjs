@@ -62,8 +62,10 @@ export function changes(path, run) {
   return r.out ? 'uncommitted or untracked changes' : null
 }
 
-// Every link (junction or symlink) under `path` unlinked without following it, then the rest of the folder removed.
-function removeFolder(path) {
+// A `path` that is itself a link is only unlinked. Else every link (junction or symlink) under it is unlinked without
+// following it, then the rest of the folder removed.
+export function removeFolder(path) {
+  if (lstatSync(path).isSymbolicLink()) { rmSync(path, { recursive: true, force: true }); return }
   const stack = [path]
   while (stack.length) {
     const dir = stack.pop()

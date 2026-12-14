@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { plan, apply, describe, nameMatcher, readClean, MIN_AGE_MS } from '../scripts/clean.mjs'
 import { run } from '../scripts/lib/exec.mjs'
+import { removeFolder } from '../scripts/lib/worktrees.mjs'
 
 const script = fileURLToPath(new URL('../scripts/clean.mjs', import.meta.url))
 const fwd = (p) => p.replace(/\\/g, '/')
@@ -126,16 +127,17 @@ test('nameMatcher: a glob matches one folder name; a pattern of only wildcards o
 test('temp: folders in Temp that match, are old all the way down and are not kept go; the rest stay, with the reason; --apply says what it could not delete', () => {
   const l = layout({ bare: true })
   const mk = (name, files = ['f.bin']) => { mkdirSync(`${l.tmp}/${name}`); for (const f of files) writeFileSync(`${l.tmp}/${name}/${f}`, 'x'.repeat(1000)) }
-  mk('cascade-evals-old'); mk('cascade-evals-stuck'); mk('cascade-evals-new'); mk('cascade-evals-inner'); mk('kept-pod-1'); mk('unrelated'); mk('cascade-evals-wt'); mk('cascade-evals-repo')
+  mk('cascade-evals-old'); mk('cascade-evals-stuck'); mk('cascade-evals-new'); mk('cascade-evals-inner'); mk('kept-pod-1'); mk('unrelated'); mk('cascade-evals-wt'); mk('cascade-evals-repo'); mk('cascade-evals-deep', []); mkdirSync(`${l.tmp}/cascade-evals-deep/sub`)
   writeFileSync(`${l.tmp}/cascade-evals-wt/.git`, 'gitdir: elsewhere'); writeFileSync(`${l.tmp}/cascade-evals-wt/new.txt`, 'uncommitted'); mkdirSync(`${l.tmp}/cascade-evals-repo/.git`)
   writeFileSync(`${l.tmp}/cascade-evals-file.txt`, 'x')
-  for (const n of ['cascade-evals-old', 'cascade-evals-stuck', 'kept-pod-1', 'unrelated', 'cascade-evals-inner', 'cascade-evals-wt', 'cascade-evals-repo']) age(`${l.tmp}/${n}`)
+  writeFileSync(`${l.tmp}/cascade-evals-deep/sub/.git`, 'gitdir: elsewhere'); writeFileSync(`${l.tmp}/cascade-evals-deep/sub/new.txt`, 'untracked')
+  for (const n of ['cascade-evals-old', 'cascade-evals-stuck', 'kept-pod-1', 'unrelated', 'cascade-evals-inner', 'cascade-evals-wt', 'cascade-evals-repo', 'cascade-evals-deep']) age(`${l.tmp}/${n}`)
   writeFileSync(`${l.tmp}/cascade-evals-inner/fresh.txt`, 'written a minute ago')
   const clean = { temp_patterns: ['cascade-evals-*', 'kept-pod-*', '*'], keep: [`${l.tmp}/kept-pod-1`] }
   const p = plan({ root: l.root, tmp: l.tmp, clean, fetch: false })
   assert.deepEqual(p.temp.map((t) => t.path.split('/').pop()), ['cascade-evals-old', 'cascade-evals-stuck'])
   assert.deepEqual(Object.fromEntries(p.keptTemp.map((k) => [k.path.split('/').pop(), k.why])), {
-    'cascade-evals-file.txt': 'not a folder', 'cascade-evals-wt': 'holds a .git: a worktree or repo, left to the worktree pass', 'cascade-evals-repo': 'holds a .git: a worktree or repo, left to the worktree pass', 'cascade-evals-inner': 'written in the last 2 hours', 'cascade-evals-new': 'written in the last 2 hours', 'kept-pod-1': 'under keep',
+    'cascade-evals-file.txt': 'not a folder', 'cascade-evals-deep': 'holds a .git: a worktree or repo, left to the worktree pass', 'cascade-evals-wt': 'holds a .git: a worktree or repo, left to the worktree pass', 'cascade-evals-repo': 'holds a .git: a worktree or repo, left to the worktree pass', 'cascade-evals-inner': 'written in the last 2 hours', 'cascade-evals-new': 'written in the last 2 hours', 'kept-pod-1': 'under keep',
   })
   assert.ok(p.temp.every((t) => t.bytes === 1000))
   assert.equal(existsSync(`${l.tmp}/cascade-evals-old`), true, 'planning removes nothing')
@@ -143,7 +145,7 @@ test('temp: folders in Temp that match, are old all the way down and are not kep
   assert.match(r.lines.join('\n'), /removed temp .*cascade-evals-old/)
   assert.match(r.lines.join('\n'), /skipped temp .*cascade-evals-stuck: EBUSY/)
   assert.equal(r.freed, 1000)
-  assert.deepEqual(readdirSync(l.tmp).sort(), ['cascade-evals-file.txt', 'cascade-evals-inner', 'cascade-evals-new', 'cascade-evals-repo', 'cascade-evals-stuck', 'cascade-evals-wt', 'kept-pod-1', 'unrelated'])
+  assert.deepEqual(readdirSync(l.tmp).sort(), ['cascade-evals-deep', 'cascade-evals-file.txt', 'cascade-evals-inner', 'cascade-evals-new', 'cascade-evals-repo', 'cascade-evals-stuck', 'cascade-evals-wt', 'kept-pod-1', 'unrelated'])
 })
 
 test('the command: lists by default and removes with --apply; it reads the patterns and keep from the project config; without a clones folder it says so', () => {
@@ -168,4 +170,18 @@ test('the command: lists by default and removes with --apply; it reads the patte
   const lost = spawnSync(process.execPath, [script], { cwd: tmpdir(), encoding: 'utf8', env: { ...env, BATON_CLONES_ROOT: '', BATON_PROJECT_CONFIG: '' } })
   assert.match(lost.stdout, /cannot find the folder that holds the clones/)
   assert.equal(lost.status, 0)
+})
+
+test('removeFolder: a path that is itself a link is unlinked, and nothing it points at is touched', () => {
+  const base = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'cl-rf-'))))
+  mkdirSync(`${base}/target/inner`, { recursive: true }); writeFileSync(`${base}/target/inner/f.txt`, 'x')
+  mkdirSync(`${base}/other`); writeFileSync(`${base}/other/o.txt`, 'x')
+  const kind = process.platform === 'win32' ? 'junction' : 'dir'
+  symlinkSync(`${base}/other`, `${base}/target/link`, kind)
+  symlinkSync(`${base}/target`, `${base}/entry`, kind)
+  removeFolder(`${base}/entry`)
+  assert.equal(existsSync(`${base}/entry`), false)
+  assert.equal(existsSync(`${base}/target/link/o.txt`), true, 'a link inside what the path pointed at is left in place')
+  assert.equal(existsSync(`${base}/target/inner/f.txt`), true)
+  rmSync(base, { recursive: true, force: true })
 })

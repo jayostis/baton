@@ -12,7 +12,8 @@
 //
 // --merged is what the gate runs once a PR is merged: it removes every worktree of that repo's clone whose branch is the PR's
 // head branch, when it has no uncommitted or untracked changes and its HEAD is the merged head or an ancestor of it, then
-// deletes the local branch if it is fully merged. A worktree outside the clones folder and Temp, or under a `keep:` of the project's `clean` section, is kept. One line per worktree and branch, removed or kept and why. Never --force.
+// deletes the local branch if it is fully merged. A worktree outside the clones folder and Temp, or under a `keep:` of the
+// project's `clean` section, is kept. One line per worktree and branch, removed or kept and why. Never --force.
 
 import { readdirSync, existsSync, statSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'

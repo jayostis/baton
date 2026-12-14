@@ -217,3 +217,12 @@ bashIt('gate.sh --merge with no worktree for the merged branch still deletes its
   assert.match(own.stdout, /^branch kept: main is the clone's own checked-out branch$/m)
   assert.equal(m.git(m.clone, 'branch', '--show-current'), 'main')
 })
+
+bashIt('gate.sh --merge shows a crash of clones.mjs on its stderr, for --pull and --merged, and still exits 0: the merge happened', () => {
+  const file = `${mkdtempSync(join(tmpdir(), 'gc-')).replace(/\\/g, '/')}/not-a-folder`
+  writeFileSync(file, 'x')
+  const r = stubGh({ headRef: 'feat/x' }).run(['--merge'], { BATON_CLONES_ROOT: file })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^merged$/m)
+  assert.equal(r.stderr.match(/^clones\.mjs: .+$/gm)?.length, 2, r.stderr)
+})

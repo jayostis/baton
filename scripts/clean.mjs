@@ -38,10 +38,11 @@ export function nameMatcher(pattern, platform = process.platform) {
   return (name) => re.test(name)
 }
 
-// Bytes under `path` and when anything in it was last written, links not followed.
+// Bytes under `path`, when anything in it was last written, and whether a `.git` (file or folder) is anywhere in it, links not followed.
 export function scan(path, { skipNodeModules = false } = {}) {
   let bytes = 0
   let newest = 0
+  let hasGit = false
   const stack = [path]
   while (stack.length) {
     const dir = stack.pop()
@@ -52,12 +53,13 @@ export function scan(path, { skipNodeModules = false } = {}) {
       let st
       try { st = lstatSync(p) } catch { continue }
       newest = Math.max(newest, st.mtimeMs)
+      if (e.name === '.git') hasGit = true
       if (e.isSymbolicLink()) continue
       if (e.isDirectory()) { if (!(skipNodeModules && e.name === 'node_modules')) stack.push(p) } else bytes += st.size
     }
   }
   try { newest = Math.max(newest, lstatSync(path).mtimeMs) } catch {}
-  return { bytes, newest }
+  return { bytes, newest, hasGit }
 }
 
 // What would be removed and what stays, with the reason. Reads, and fetches each clone's remote unless `fetch` is false.
@@ -101,8 +103,8 @@ export function plan({ root, tmp = tmpdir(), clean = { temp_patterns: [], keep: 
     try { st = lstatSync(path) } catch { continue }
     if (!st.isDirectory()) { keep(st.isSymbolicLink() ? 'a link' : 'not a folder'); continue }
     if (underKeep(path, clean.keep)) { keep('under keep'); continue }
-    if (existsSync(`${path}/.git`)) { keep('holds a .git: a worktree or repo, left to the worktree pass'); continue }
     const s = scan(path)
+    if (s.hasGit) { keep('holds a .git: a worktree or repo, left to the worktree pass'); continue }
     if (now - s.newest < MIN_AGE_MS) { keep('written in the last 2 hours'); continue }
     out.temp.push({ path, bytes: s.bytes })
   }

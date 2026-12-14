@@ -78,9 +78,9 @@ if [ -n "$okstate" ] && [ -z "$pending" ] && [ -z "$unallowed" ] && [ "$threads"
         gh issue close "$inum" -R "$irepo" -c "Done on $base: $url" >/dev/null && echo "closed $irepo#$inum"
       done
     fi
-    node "$here/clones.mjs" --pull "$repo" 2>/dev/null
+    node "$here/clones.mjs" --pull "$repo"
     # The merged PR's worktrees go with it, when clean and at or behind the merged head; the local branch when fully merged.
-    [ -n "$headref" ] && node "$here/clones.mjs" --merged "$repo" "$headref" "$head" 2>/dev/null
+    [ -n "$headref" ] && node "$here/clones.mjs" --merged "$repo" "$headref" "$head"
     if [ -n "$waitmain" ] && [ -n "$mainonly" ] && [ -n "$sha" ]; then
       bash "$here/wait-ci.sh" "$repo" --commit "$sha" || { echo "MAIN NOT PASSING: $base at $sha is red after the merge, on jobs this PR never ran"; exit 3; }
       echo "$base passed on $sha"
