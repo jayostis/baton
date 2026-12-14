@@ -12,13 +12,14 @@
 //
 // --merged is what the gate runs once a PR is merged: it removes every worktree of that repo's clone whose branch is the PR's
 // head branch, when it has no uncommitted or untracked changes and its HEAD is the merged head or an ancestor of it, then
-// deletes the local branch if it is fully merged. One line per worktree and branch, removed or kept and why. Never --force.
+// deletes the local branch if it is fully merged. A worktree outside the clones folder and Temp, or under a `keep:` of the project's `clean` section, is kept. One line per worktree and branch, removed or kept and why. Never --force.
 
 import { readdirSync, existsSync, statSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { run as realRun, isMain } from './lib/exec.mjs'
 import { defaultBranch, homeBranch } from './guard-hook.mjs'
-import { listWorktrees, changes, removeWorktree } from './lib/worktrees.mjs'
+import { tmpdir } from 'node:os'
+import { listWorktrees, changes, removeWorktree, heldBack, readClean } from './lib/worktrees.mjs'
 import { projectConfigPath, keyValueSection, limitsFilePath } from './lib/machine.mjs'
 
 const slash = (p) => String(p).replace(/\\/g, '/').replace(/\/$/, '')
@@ -72,11 +73,12 @@ function clonesOf(clones, spec, run) {
 }
 
 // The lines for what a merge leaves behind in the clone of <owner/repo>: see the header.
-export function removeMerged(cwd, spec, branch, head, { run = realRun, env = process.env } = {}) {
+export function removeMerged(cwd, spec, branch, head, { run = realRun, env = process.env, tmp = tmpdir() } = {}) {
   const root = findRoot(cwd, { env, run })
   if (!root || !existsSync(root)) return [`worktrees: cannot find the folder that holds the clones: none removed`]
   if (!branch || !head) return []
   const lines = []
+  const keepList = readClean(env, cwd).keep
   const found = clonesOf(mainClones(root, run), spec, run)
   if (!found.length) return [`worktrees: no clone of ${spec} under ${root}: none removed`]
   for (const { c } of found) {
@@ -85,6 +87,8 @@ export function removeMerged(cwd, spec, branch, head, { run = realRun, env = pro
     for (const w of listWorktrees(c.dir, run).slice(1)) {
       if (w.branch !== branch) continue
       const keep = (why) => { held = true; lines.push(`worktree kept: ${w.path}: ${why}`) }
+      const barred = heldBack(w.path, { root, tmp, keep: keepList })
+      if (barred) { keep(barred); continue }
       if (w.locked) { keep('locked'); continue }
       const dirty = changes(w.path, run)
       if (dirty) { keep(dirty); continue }

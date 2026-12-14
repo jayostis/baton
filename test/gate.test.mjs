@@ -4,7 +4,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, delimiter } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -160,8 +160,11 @@ function mergedBranches() {
   const commit = (dir, name) => { writeFileSync(join(dir, name), `${name}\n`); git(dir, 'add', name); git(dir, 'commit', '-m', name) }
   writeFileSync(join(clone, '.gitignore'), 'node_modules/\n'); git(clone, 'add', '-f', '.gitignore'); git(clone, 'commit', '-m', 'ignore')
   git(clone, 'push', 'origin', 'main')
+  git(clone, 'config', 'status.showUntrackedFiles', 'no')
+  const away = realpathSync(mkdtempSync(join(tmpdir(), 'gw-away-'))).replace(/\\/g, '/')
+  const wtPath = (n) => `${n === 'outside' ? away : root}/wt/${n}`
   const heads = {}
-  for (const n of ['clean', 'untracked', 'ahead', 'behind']) {
+  for (const n of ['clean', 'untracked', 'ahead', 'behind', 'outside', 'held']) {
     git(clone, 'switch', '-c', `feat/${n}`)
     commit(clone, n)
     if (n === 'behind') commit(clone, 'behind-2')
@@ -169,14 +172,19 @@ function mergedBranches() {
     heads[n] = git(clone, 'rev-parse', 'HEAD')
     git(clone, 'switch', 'main')
     git(clone, 'merge', '--no-ff', '-m', `merge ${n}`, `feat/${n}`)
-    git(clone, 'worktree', 'add', `${root}/wt/${n}`, `feat/${n}`)
+    git(clone, 'worktree', 'add', wtPath(n), `feat/${n}`)
   }
   git(clone, 'push', 'origin', 'main')
   writeFileSync(`${root}/wt/untracked/notes.txt`, 'x')
   commit(`${root}/wt/ahead`, 'more')
   git(`${root}/wt/behind`, 'reset', '--hard', 'HEAD~1')
-  mkdirSync(`${root}/wt/clean/node_modules`); writeFileSync(`${root}/wt/clean/node_modules/dep.js`, 'x')
-  return { root, clone, heads, git, gateRun: (n) => stubGh({ head: heads[n], headRef: `feat/${n}` }).run(['--merge'], { BATON_CLONES_ROOT: `${root}/clones` }) }
+  mkdirSync(`${root}/wt/clean/node_modules/@s`, { recursive: true }); writeFileSync(`${root}/wt/clean/node_modules/dep.js`, 'x')
+  mkdirSync(`${root}/linked`); writeFileSync(`${root}/linked/target.txt`, 'x')
+  symlinkSync(`${root}/linked`, `${root}/wt/clean/node_modules/@s/pkg`, process.platform === 'win32' ? 'junction' : 'dir')
+  writeFileSync(`${root}/project.md`, `## clean\nkeep: ${root}/wt/held/data\n`)
+  // Temp is the folder that holds the worktrees, so `outside` (in a folder of its own) is neither under the clones nor in Temp.
+  const gateRun = (n) => stubGh({ head: heads[n], headRef: `feat/${n}` }).run(['--merge'], { BATON_CLONES_ROOT: `${root}/clones`, BATON_PROJECT_CONFIG: `${root}/project.md`, TEMP: root, TMP: root, TMPDIR: root })
+  return { root, clone, heads, git, wtPath, gateRun }
 }
 
 bashIt('gate.sh --merge removes the merged branch\'s worktree when it is clean and at the merged head, and the branch with it; it keeps one with changes or commits the merge lacks', () => {
@@ -185,17 +193,18 @@ bashIt('gate.sh --merge removes the merged branch\'s worktree when it is clean a
   assert.equal(clean.status, 0, clean.stdout + clean.stderr)
   assert.match(clean.stdout, new RegExp(`^worktree removed: ${m.root}/wt/clean \\(feat/clean\\)$`, 'm'))
   assert.match(clean.stdout, /^branch deleted: feat\/clean$/m)
-  assert.equal(existsSync(`${m.root}/wt/clean`), false, 'an ignored node_modules is not a change')
+  assert.equal(existsSync(`${m.root}/wt/clean`), false, 'an ignored node_modules is not a change, and a junction in it is unlinked')
+  assert.equal(existsSync(`${m.root}/linked/target.txt`), true, 'what the junction pointed at is untouched')
   assert.equal(m.git(m.clone, 'branch', '--list', 'feat/clean'), '')
   const behind = m.gateRun('behind')
   assert.match(behind.stdout, /^worktree removed: .*\/wt\/behind \(feat\/behind\)$/m, 'an ancestor of the merged head is removable')
   assert.match(behind.stdout, /^branch deleted: feat\/behind$/m)
-  for (const [n, why] of [['untracked', 'uncommitted or untracked changes'], ['ahead', 'has commits the merged head']]) {
+  for (const [n, why] of [['untracked', 'uncommitted or untracked changes'], ['ahead', 'has commits the merged head'], ['outside', 'outside the clones folder and Temp'], ['held', 'under keep']]) {
     const r = m.gateRun(n)
     assert.equal(r.status, 0, r.stdout + r.stderr)
     assert.match(r.stdout, new RegExp(`^worktree kept: .*/wt/${n}: .*${why}`, 'm'))
     assert.match(r.stdout, new RegExp(`^branch kept: feat/${n}, a worktree of it stays$`, 'm'))
-    assert.equal(existsSync(`${m.root}/wt/${n}`), true, `${n} is still there`)
+    assert.equal(existsSync(m.wtPath(n)), true, `${n} is still there`)
     assert.notEqual(m.git(m.clone, 'branch', '--list', `feat/${n}`), '')
   }
 })

@@ -10,28 +10,24 @@
 //       default branch, then `git worktree prune`;
 //   (b) folders directly in the OS Temp folder that match the project config's `## clean` section, `temp_patterns:` (globs, comma
 //       separated), with nothing in them written for 2 hours. One it cannot delete is skipped and said so.
-// `keep:` in that section (comma separated paths) is never touched, and neither is anything outside the clones folder and Temp.
+// A Temp folder holding a `.git` (a worktree or a repo) is left to pass (a). The remote's default branch is the only "merged" it
+// knows: a PR's own base is not asked, because the gate removes a worktree at merge time, when the branch is known.
+// `keep:` in that section (comma separated paths, quoted or as `/c/...` too) is never touched, and neither is anything outside
+// the clones folder and Temp.
 // Docker is never touched: `docker volume prune` and `system prune` delete databases. A worktree's size leaves out
 // node_modules, which is hard-linked across worktrees and frees little.
 
-import { readdirSync, lstatSync, rmSync, readFileSync, existsSync } from 'node:fs'
+import { readdirSync, lstatSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { run as realRun, isMain } from './lib/exec.mjs'
 import { findRoot, mainClones } from './clones.mjs'
-import { projectConfigPath, keyValueSection } from './lib/machine.mjs'
-import { listWorktrees, changes, removeWorktree, lastTouched, within, slash } from './lib/worktrees.mjs'
+import { listWorktrees, changes, removeWorktree, lastTouched, heldBack, underKeep, readClean, slash } from './lib/worktrees.mjs'
 
+export const FETCH_MS = 30000
 export const MIN_AGE_MS = 2 * 60 * 60 * 1000
 const gb = (bytes) => (bytes / 2 ** 30).toFixed(2)
 
-const list = (v) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
-
-// The `## clean` section of the project config: { temp_patterns: [...], keep: [...] }.
-export function readClean(env = process.env, cwd = process.cwd()) {
-  let section = {}
-  try { const path = projectConfigPath(env, cwd); if (path) section = keyValueSection(readFileSync(path, 'utf8'), 'clean') } catch {}
-  return { temp_patterns: list(section.temp_patterns), keep: list(section.keep) }
-}
+export { readClean }
 
 // A glob (`*`, `?`) as a pattern for one folder name. A pattern with no literal character, or with a path separator, matches
 // nothing: `*` must never be able to empty Temp.
@@ -67,9 +63,8 @@ export function scan(path, { skipNodeModules = false } = {}) {
 // What would be removed and what stays, with the reason. Reads, and fetches each clone's remote unless `fetch` is false.
 export function plan({ root, tmp = tmpdir(), clean = { temp_patterns: [], keep: [] }, run = realRun, now = Date.now(), fetch = true } = {}) {
   const out = { worktrees: [], keptWorktrees: [], prunable: 0, temp: [], keptTemp: [], notes: [] }
-  const kept = (path) => clean.keep.find((k) => within(path, k) || within(k, path))
   for (const c of mainClones(root, run)) {
-    if (fetch && !run('git', ['-C', c.dir, 'fetch', '--prune', '--quiet', 'origin']).ok) out.notes.push(`${c.name}: fetch failed, judging by what it last knew of the remote`)
+    if (fetch && !run('git', ['-C', c.dir, 'fetch', '--prune', '--quiet', 'origin'], { timeout: FETCH_MS }).ok) out.notes.push(`${c.name}: fetch failed or timed out, judging by what it last knew of the remote`)
     const target = `refs/remotes/origin/${c.def}`
     const hasDefault = run('git', ['-C', c.dir, 'rev-parse', '--verify', '-q', target]).ok
     const pruning = run('git', ['-C', c.dir, 'worktree', 'prune', '--dry-run', '--verbose'])
@@ -77,12 +72,13 @@ export function plan({ root, tmp = tmpdir(), clean = { temp_patterns: [], keep: 
     for (const w of listWorktrees(c.dir, run).slice(1)) {
       const keep = (why) => out.keptWorktrees.push({ path: w.path, why })
       if (!existsSync(w.path)) continue
-      if (!within(w.path, root) && !within(w.path, tmp)) { keep('outside the clones folder and Temp'); continue }
-      if (kept(w.path)) { keep('under keep'); continue }
+      const held = heldBack(w.path, { root, tmp, keep: clean.keep })
+      if (held) { keep(held); continue }
       if (w.locked) { keep('locked'); continue }
+      const touched = lastTouched(w.path, run)
       const dirty = changes(w.path, run)
       if (dirty) { keep(dirty); continue }
-      if (now - lastTouched(w.path, run) < MIN_AGE_MS) { keep('touched in the last 2 hours'); continue }
+      if (now - touched < MIN_AGE_MS) { keep('touched in the last 2 hours'); continue }
       if (!hasDefault) { keep(`no ${target.replace('refs/remotes/', '')} to judge by`); continue }
       const merged = run('git', ['-C', c.dir, 'merge-base', '--is-ancestor', w.head, target]).ok
       let why
@@ -104,7 +100,8 @@ export function plan({ root, tmp = tmpdir(), clean = { temp_patterns: [], keep: 
     let st
     try { st = lstatSync(path) } catch { continue }
     if (!st.isDirectory()) { keep(st.isSymbolicLink() ? 'a link' : 'not a folder'); continue }
-    if (kept(path)) { keep('under keep'); continue }
+    if (underKeep(path, clean.keep)) { keep('under keep'); continue }
+    if (existsSync(`${path}/.git`)) { keep('holds a .git: a worktree or repo, left to the worktree pass'); continue }
     const s = scan(path)
     if (now - s.newest < MIN_AGE_MS) { keep('written in the last 2 hours'); continue }
     out.temp.push({ path, bytes: s.bytes })

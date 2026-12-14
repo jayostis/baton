@@ -3,7 +3,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, existsSync, utimesSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, existsSync, utimesSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -20,6 +20,7 @@ const git = (cwd, ...args) => {
   return r.stdout.trim()
 }
 const commit = (dir, name) => { writeFileSync(join(dir, name), `${name}\n`); git(dir, 'add', name); git(dir, 'commit', '-m', name) }
+const win = process.platform === 'win32'
 const LATER = Date.now() + 3 * 60 * 60 * 1000
 const longAgo = new Date(Date.now() - 3 * 60 * 60 * 1000)
 const age = (path) => { utimesSync(path, longAgo, longAgo); for (const e of readdirSync(path, { withFileTypes: true })) { const p = join(path, e.name); if (e.isDirectory()) age(p); else utimesSync(p, longAgo, longAgo) } }
@@ -33,7 +34,7 @@ function layout({ bare = false } = {}) {
   mkdirSync(`${base}/remotes`); mkdirSync(root); mkdirSync(`${base}/tmp`)
   const clones = {}
   const outer = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'cl-out-'))))
-  const result = () => ({ base, root, outer, tmp: `${base}/tmp`, clones, clean: { temp_patterns: [], keep: [`${root}/.worktrees/keep`] } })
+  const result = () => ({ base, root, outer, tmp: `${base}/tmp`, clones, clean: { temp_patterns: [], keep: [`${root}/.worktrees/keep`, `${root}/.worktrees/holds-keep/data`, `${root}/.worktrees/CASEY`] } })
   if (bare) return result()
   for (const name of ['alpha', 'beta']) {
     git(`${base}/remotes`, 'init', '--bare', '-b', 'main', `${name}.git`)
@@ -43,6 +44,8 @@ function layout({ bare = false } = {}) {
     git(clones[name], 'push', 'origin', 'main')
   }
   const a = clones.alpha
+  git(a, 'config', 'status.showUntrackedFiles', 'no')
+  writeFileSync(`${a}/.git/info/exclude`, 'node_modules/\n')
   // Merged into main on the remote, the branch left on it / deleted from it.
   for (const n of ['merged-kept', 'merged-gone']) {
     git(a, 'switch', '-c', `feat/${n}`); commit(a, n); git(a, 'push', 'origin', `feat/${n}`); git(a, 'switch', 'main')
@@ -53,9 +56,12 @@ function layout({ bare = false } = {}) {
   git(a, 'switch', '-c', 'feat/open'); commit(a, 'open'); git(a, 'push', 'origin', 'feat/open'); git(a, 'switch', 'main')
   git(a, 'switch', '-c', 'feat/unpushed'); commit(a, 'unpushed'); git(a, 'switch', 'main')
   for (const n of ['merged-kept', 'merged-gone', 'open', 'unpushed']) git(a, 'worktree', 'add', `${root}/.worktrees/${n}`, `feat/${n}`)
-  for (const n of ['dirty', 'locked', 'keep']) git(a, 'worktree', 'add', '--detach', `${root}/.worktrees/${n}`, 'main')
+  for (const n of ['dirty', 'locked', 'keep', 'holds-keep', 'casey']) git(a, 'worktree', 'add', '--detach', `${root}/.worktrees/${n}`, 'main')
   git(a, 'worktree', 'add', '--detach', `${outer}/outside`, 'main')
   writeFileSync(`${root}/.worktrees/dirty/notes.txt`, 'x')
+  mkdirSync(`${outer}/linked`); writeFileSync(`${outer}/linked/target.txt`, 'x')
+  mkdirSync(`${root}/.worktrees/merged-gone/node_modules/@s`, { recursive: true })
+  symlinkSync(`${outer}/linked`, `${root}/.worktrees/merged-gone/node_modules/@s/pkg`, win ? 'junction' : 'dir')
   git(a, 'worktree', 'lock', `${root}/.worktrees/locked`)
   const b = clones.beta
   git(b, 'worktree', 'add', '--detach', `${root}/.worktrees/detached-merged`, 'main')
@@ -74,7 +80,7 @@ test('plan: a worktree goes when clean and old, and its branch is gone from the 
   assert.deepEqual(paths(fresh), [], 'all of them were touched a minute ago')
   assert.equal(keptWhy(fresh, 'merged-gone'), 'touched in the last 2 hours')
   const p = plan({ root: l.root, tmp: l.tmp, clean: l.clean, now: LATER })
-  assert.deepEqual(paths(p), ['detached-merged', 'merged-gone', 'merged-kept'])
+  assert.deepEqual(paths(p), ['detached-merged', 'merged-gone', 'merged-kept', ...(win ? [] : ['casey'])].sort())
   assert.equal(p.worktrees.find((w) => w.path.endsWith('merged-gone')).why, 'its branch is gone from the remote')
   assert.equal(p.worktrees.find((w) => w.path.endsWith('merged-kept')).why, 'merged into main')
   assert.equal(keptWhy(p, 'dirty'), 'uncommitted or untracked changes')
@@ -83,6 +89,8 @@ test('plan: a worktree goes when clean and old, and its branch is gone from the 
   assert.equal(keptWhy(p, 'unpushed'), 'its branch is gone from the remote but its HEAD is on no remote branch')
   assert.equal(keptWhy(p, 'detached-ahead'), 'detached at a commit not merged into main')
   assert.equal(keptWhy(p, 'keep'), 'under keep')
+  assert.equal(keptWhy(p, 'holds-keep'), 'under keep', 'a keep inside the worktree')
+  assert.equal(keptWhy(p, 'casey'), win ? 'under keep' : undefined, 'a path that differs only in case is the same one on Windows')
   assert.equal(keptWhy(p, 'outside'), 'outside the clones folder and Temp')
   assert.ok(p.worktrees.every((w) => w.bytes > 0))
 })
@@ -101,6 +109,7 @@ test('apply: removes what plan listed with git worktree remove, never forcing; a
   for (const gone of ['merged-gone', 'detached-merged']) assert.equal(existsSync(`${l.root}/.worktrees/${gone}`), false, gone)
   for (const stays of ['merged-kept', 'dirty', 'locked', 'unpushed', 'keep']) assert.equal(existsSync(`${l.root}/.worktrees/${stays}`), true, stays)
   assert.equal(existsSync(`${l.outer}/outside`), true)
+  assert.equal(existsSync(`${l.outer}/linked/target.txt`), true, 'a junction in the removed worktree is unlinked, not followed')
   assert.equal(existsSync(l.clones.alpha), true)
   assert.doesNotMatch(git(l.clones.alpha, 'worktree', 'list'), /wt\/open/, 'pruned')
 })
@@ -117,15 +126,16 @@ test('nameMatcher: a glob matches one folder name; a pattern of only wildcards o
 test('temp: folders in Temp that match, are old all the way down and are not kept go; the rest stay, with the reason; --apply says what it could not delete', () => {
   const l = layout({ bare: true })
   const mk = (name, files = ['f.bin']) => { mkdirSync(`${l.tmp}/${name}`); for (const f of files) writeFileSync(`${l.tmp}/${name}/${f}`, 'x'.repeat(1000)) }
-  mk('cascade-evals-old'); mk('cascade-evals-stuck'); mk('cascade-evals-new'); mk('cascade-evals-inner'); mk('kept-pod-1'); mk('unrelated')
+  mk('cascade-evals-old'); mk('cascade-evals-stuck'); mk('cascade-evals-new'); mk('cascade-evals-inner'); mk('kept-pod-1'); mk('unrelated'); mk('cascade-evals-wt'); mk('cascade-evals-repo')
+  writeFileSync(`${l.tmp}/cascade-evals-wt/.git`, 'gitdir: elsewhere'); writeFileSync(`${l.tmp}/cascade-evals-wt/new.txt`, 'uncommitted'); mkdirSync(`${l.tmp}/cascade-evals-repo/.git`)
   writeFileSync(`${l.tmp}/cascade-evals-file.txt`, 'x')
-  for (const n of ['cascade-evals-old', 'cascade-evals-stuck', 'kept-pod-1', 'unrelated', 'cascade-evals-inner']) age(`${l.tmp}/${n}`)
+  for (const n of ['cascade-evals-old', 'cascade-evals-stuck', 'kept-pod-1', 'unrelated', 'cascade-evals-inner', 'cascade-evals-wt', 'cascade-evals-repo']) age(`${l.tmp}/${n}`)
   writeFileSync(`${l.tmp}/cascade-evals-inner/fresh.txt`, 'written a minute ago')
   const clean = { temp_patterns: ['cascade-evals-*', 'kept-pod-*', '*'], keep: [`${l.tmp}/kept-pod-1`] }
   const p = plan({ root: l.root, tmp: l.tmp, clean, fetch: false })
   assert.deepEqual(p.temp.map((t) => t.path.split('/').pop()), ['cascade-evals-old', 'cascade-evals-stuck'])
   assert.deepEqual(Object.fromEntries(p.keptTemp.map((k) => [k.path.split('/').pop(), k.why])), {
-    'cascade-evals-file.txt': 'not a folder', 'cascade-evals-inner': 'written in the last 2 hours', 'cascade-evals-new': 'written in the last 2 hours', 'kept-pod-1': 'under keep',
+    'cascade-evals-file.txt': 'not a folder', 'cascade-evals-wt': 'holds a .git: a worktree or repo, left to the worktree pass', 'cascade-evals-repo': 'holds a .git: a worktree or repo, left to the worktree pass', 'cascade-evals-inner': 'written in the last 2 hours', 'cascade-evals-new': 'written in the last 2 hours', 'kept-pod-1': 'under keep',
   })
   assert.ok(p.temp.every((t) => t.bytes === 1000))
   assert.equal(existsSync(`${l.tmp}/cascade-evals-old`), true, 'planning removes nothing')
@@ -133,7 +143,7 @@ test('temp: folders in Temp that match, are old all the way down and are not kep
   assert.match(r.lines.join('\n'), /removed temp .*cascade-evals-old/)
   assert.match(r.lines.join('\n'), /skipped temp .*cascade-evals-stuck: EBUSY/)
   assert.equal(r.freed, 1000)
-  assert.deepEqual(readdirSync(l.tmp).sort(), ['cascade-evals-file.txt', 'cascade-evals-inner', 'cascade-evals-new', 'cascade-evals-stuck', 'kept-pod-1', 'unrelated'])
+  assert.deepEqual(readdirSync(l.tmp).sort(), ['cascade-evals-file.txt', 'cascade-evals-inner', 'cascade-evals-new', 'cascade-evals-repo', 'cascade-evals-stuck', 'cascade-evals-wt', 'kept-pod-1', 'unrelated'])
 })
 
 test('the command: lists by default and removes with --apply; it reads the patterns and keep from the project config; without a clones folder it says so', () => {
@@ -141,8 +151,8 @@ test('the command: lists by default and removes with --apply; it reads the patte
   mkdirSync(`${l.tmp}/cascade-evals-old`); writeFileSync(`${l.tmp}/cascade-evals-old/f.bin`, 'x'.repeat(2048)); age(`${l.tmp}/cascade-evals-old`)
   mkdirSync(`${l.tmp}/keep-me`); age(`${l.tmp}/keep-me`)
   const config = `${l.base}/project.md`
-  writeFileSync(config, `## clean\ntemp_patterns: cascade-evals-*, keep-*\nkeep: ${l.tmp}/keep-me\n\n## machine\nheavy_slots: 2\n`)
-  assert.deepEqual(readClean({ BATON_PROJECT_CONFIG: config }), { temp_patterns: ['cascade-evals-*', 'keep-*'], keep: [`${l.tmp}/keep-me`] })
+  writeFileSync(config, `## clean\ntemp_patterns: cascade-evals-*, keep-*\nkeep: "${l.tmp}/keep-me", /c/zz/yy\n\n## machine\nheavy_slots: 2\n`)
+  assert.deepEqual(readClean({ BATON_PROJECT_CONFIG: config }), { temp_patterns: ['cascade-evals-*', 'keep-*'], keep: [`${l.tmp}/keep-me`, win ? 'c:/zz/yy' : '/c/zz/yy'] }, 'a quoted keep and a /c/ one are read as the paths they name')
   const env = { ...gitEnv, BATON_CLONES_ROOT: l.root, BATON_PROJECT_CONFIG: config, TEMP: l.tmp, TMP: l.tmp, TMPDIR: l.tmp, BATON_MACHINE_FILE: `${l.base}/none.json` }
   const go = (...args) => spawnSync(process.execPath, [script, '--no-fetch', ...args], { cwd: l.base, encoding: 'utf8', env })
   const listed = go()
