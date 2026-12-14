@@ -13,8 +13,8 @@
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
-export function run(cmd, args, { cwd, maxBuffer = 64 * 1024 * 1024 } = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: false, cwd, maxBuffer })
+export function run(cmd, args, { cwd, maxBuffer = 64 * 1024 * 1024, timeout } = {}) {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: false, cwd, maxBuffer, timeout })
   if (r.error?.code === 'ENOENT') {
     return { ok: false, missing: cmd, code: null, out: '', err: `${cmd} is not on PATH, or is a shim this cannot execute directly` }
   }
@@ -26,7 +26,7 @@ export function run(cmd, args, { cwd, maxBuffer = 64 * 1024 * 1024 } = {}) {
 export function fakeRun(script = []) {
   const calls = []
   const fn = (cmd, args, opts = {}) => {
-    calls.push({ cmd, args, cwd: opts.cwd })
+    calls.push({ cmd, args, cwd: opts.cwd, timeout: opts.timeout })
     const hit = script.find(s => s.cmd === cmd && (!s.match || s.match(args)))
     if (!hit) return { ok: false, code: 1, out: '', err: `fakeRun: no script entry for ${cmd} ${args.join(' ')}`, raw: '' }
     const r = typeof hit.result === 'function' ? hit.result(args) : hit.result

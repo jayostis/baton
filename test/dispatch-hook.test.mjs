@@ -4,12 +4,12 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { limits, runningAgents, STALE_AGENT_MS } from '../scripts/lib/machine.mjs'
+import { limits, runningAgents, freeGb, STALE_AGENT_MS } from '../scripts/lib/machine.mjs'
 import { verdict } from '../scripts/dispatch-hook.mjs'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
@@ -68,7 +68,7 @@ test('verdict: outside an epic, with BATON_MACHINE=0, or for any tool but Agent,
 // ---- runningAgents, on the files Claude Code writes
 
 function session() {
-  const base = mkdtempSync(join(tmpdir(), 'disp-'))
+  const base = tempDir('disp-')
   const dir = join(base, 'sess')
   const subs = join(dir, 'subagents')
   const agent = (id, description, { finished = false, quietMin = 1, toolUseId = `tu-${id}`, transcript = true } = {}) => {
@@ -80,7 +80,11 @@ function session() {
     if (transcript) utimesSync(join(subs, `agent-${id}.jsonl`), t, t)
   }
   const machineFile = join(base, 'baton-machine.json')
-  const env = { ...process.env, BATON_HOME: base, BATON_EPIC: '1', BATON_MACHINE: '', BATON_PROJECT_CONFIG: '', BATON_HEAVY_SLOTS: '2', BATON_HEAVY_AGENTS: '3', BATON_LIGHT_AGENTS: '10', BATON_MACHINE_FILE: machineFile, BATON_EVENTS: '0' }
+  const env = {
+    ...process.env, BATON_HOME: base, BATON_EPIC: '1', BATON_MACHINE: '', BATON_PROJECT_CONFIG: '',
+    BATON_HEAVY_SLOTS: '2', BATON_HEAVY_AGENTS: '3', BATON_LIGHT_AGENTS: '10', BATON_MACHINE_FILE: machineFile,
+    BATON_EVENTS: '0', BATON_DISK_FLOOR_GB: '0',
+  }
   const run = (description, e = {}, input = {}) => {
     const r = spawnSync(process.execPath, [script('dispatch-hook.mjs')], {
       input: JSON.stringify({ session_id: 's1', transcript_path: join(base, 'sess.jsonl'), cwd: base, hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_use_id: 'new', tool_input: { description, prompt: 'x', model: 'sonnet' }, ...input }),
@@ -172,4 +176,54 @@ test('hook: writes the limits it resolved, from the project config, for heavy.sh
   assert.match(none.stdout, /^\d+ \d+ 10 \d+\s*$/, 'no file: the machine defaults')
   assert.equal(existsSync(join(s.base, 'sess', 'baton-agents.json')), false, 'no state file of its own')
   assert.deepEqual(readdirSync(s.base).filter((n) => /lock|agents/.test(n)), [])
+})
+
+// ---- the disk floor
+
+test('disk floor: a dispatch is refused below disk_floor_gb (default 20), naming the free GB and clean.mjs', () => {
+  const dispatch = desc('review-small: w1 s01')
+  assert.equal(lim().disk_floor_gb, 20)
+  assert.equal(lim({ config: { disk_floor_gb: '35' } }).disk_floor_gb, 35)
+  assert.equal(lim({ config: { disk_floor_gb: '35' }, env: { BATON_DISK_FLOOR_GB: '5' } }).disk_floor_gb, 5)
+  assert.equal(lim({ config: { disk_floor_gb: '0' } }).disk_floor_gb, 0, '0 turns the floor off')
+  assert.equal(lim({ env: { BATON_DISK_FLOOR_GB: '2.5' } }).disk_floor_gb, 2.5, 'decimals')
+  for (const bad of ['lots', '-1', '1e3', '2.']) {
+    const r = lim({ config: { disk_floor_gb: bad } })
+    assert.equal(r.disk_floor_gb, 20, `${bad} falls back to 20`)
+    assert.match(r.disk_floor_note, /disk_floor_gb ".*" is negative or not a number: the floor is 20 GB/)
+  }
+  assert.equal(lim().disk_floor_note, undefined)
+  const blocks = (over) => verdict(dispatch, { epic: true, running: [], lim: lim(), ...over }).block
+  const low = verdict(dispatch, { epic: true, running: [], lim: lim(), free: 12.34 })
+  assert.equal(low.block, true, 'a light agent too')
+  assert.match(low.reason, /12\.3 GB free/)
+  assert.match(low.reason, /floor of 20 GB/)
+  assert.match(low.reason, /scripts\/clean\.mjs" --apply/)
+  assert.equal(blocks({ free: 20 }), false, 'at the floor passes')
+  assert.equal(blocks({ free: null }), false, 'unreadable free space lets it through')
+  assert.equal(blocks({ lim: lim({ config: { disk_floor_gb: '10' } }), free: 12 }), false)
+  assert.equal(blocks({ lim: lim({ config: { disk_floor_gb: '0' } }), free: 0 }), false, 'floor 0 is off')
+  assert.equal(blocks({ epic: false, free: 1 }), false, 'outside an epic')
+  assert.equal(blocks({ env: { BATON_MACHINE: '0' }, free: 1 }), false)
+})
+
+test('disk floor, as the hook runs: the config and BATON_DISK_FLOOR_GB set the floor on the real free space', () => {
+  const s = session()
+  const config = join(s.base, 'project.md')
+  const floor = (e = {}) => s.run('builder: s1', { BATON_DISK_FLOOR_GB: '', BATON_PROJECT_CONFIG: config, ...e })
+  const set = (gb) => writeFileSync(config, `## machine\ndisk_floor_gb: ${gb}\n`)
+  set('99999999')
+  const refused = floor()
+  assert.equal(refused.status, 2)
+  assert.match(refused.stderr, /GB free on the drive holding the clones, below the floor of 99999999 GB/)
+  assert.equal(floor({ BATON_DISK_FLOOR_GB: '0' }).status, 0, 'the variable beats the config')
+  set('0')
+  assert.equal(floor().status, 0, '0 is off')
+  set('lots')
+  const junk = floor()
+  assert.match(junk.stderr, /is negative or not a number: the floor is 20 GB/)
+  assert.equal(s.run('builder: s1', { BATON_DISK_FLOOR_GB: '99999999', BATON_MACHINE: '0' }).status, 0)
+  const real = freeGb(s.base)
+  assert.ok(real > 0 && Number.isFinite(real), `a real reading: ${real}`)
+  assert.equal(freeGb(join(s.base, 'not', 'there')), real, 'the nearest existing parent, same drive')
 })

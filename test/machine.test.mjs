@@ -3,9 +3,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { limits, machineSection, weightOf } from '../scripts/lib/machine.mjs'
@@ -55,7 +55,7 @@ const deadPid = () => spawnSync(BASH, ['-c', 'echo $$'], { encoding: 'utf8' }).s
 const bashIt = haveBash ? test : test.skip
 
 bashIt('heavy.sh: runs the command with its exit code, sizes pytest-xdist to its share of the cpus, and frees its slot', () => {
-  const d = mkdtempSync(join(tmpdir(), 'heavy-'))
+  const d = tempDir('heavy-')
   const r = heavySh(d, ['bash', '-c', 'echo "workers=$PYTEST_XDIST_AUTO_NUM_WORKERS"; ls "$BATON_HEAVY_DIR"; exit 7'])
   assert.equal(r.status, 7)
   const cpus = Number(JSON.parse(spawnSync(process.execPath, [script('machine.mjs'), '--json'], { encoding: 'utf8', env: { ...process.env, BATON_HEAVY_SLOTS: '2' } }).stdout).cpus)
@@ -66,7 +66,7 @@ bashIt('heavy.sh: runs the command with its exit code, sizes pytest-xdist to its
 })
 
 bashIt('heavy.sh: a slot whose pid is dead is reclaimed without waiting', () => {
-  const d = mkdtempSync(join(tmpdir(), 'heavy-'))
+  const d = tempDir('heavy-')
   const dead = deadPid()
   for (const n of [1, 2]) { mkdirSync(join(d, `slot-${n}`)); writeFileSync(join(d, `slot-${n}`, 'pid'), dead) }
   const r = heavySh(d, ['bash', '-c', 'cat "$BATON_HEAVY_DIR"/slot-1/pid'])
@@ -77,7 +77,7 @@ bashIt('heavy.sh: a slot whose pid is dead is reclaimed without waiting', () => 
 })
 
 bashIt('heavy.sh: a slot with no pid yet is an owner still writing it, and is taken over once it is a minute old', async () => {
-  const e = mkdtempSync(join(tmpdir(), 'heavy-'))
+  const e = tempDir('heavy-')
   mkdirSync(join(e, 'slot-1'))
   const child = spawn(BASH, [script('heavy.sh'), 'echo', 'ran'], { env: { ...process.env, BATON_HEAVY_DIR: e.replace(/\\/g, '/'), BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '', BATON_HEAVY_POLL: '0.2' } })
   let out = ''
@@ -95,7 +95,7 @@ bashIt('heavy.sh: a slot with no pid yet is an owner still writing it, and is ta
 })
 
 bashIt('heavy.sh: with every slot held by a live process it says so once and waits for a release', async () => {
-  const d = mkdtempSync(join(tmpdir(), 'heavy-'))
+  const d = tempDir('heavy-')
   const holder = spawn(BASH, [script('heavy.sh'), 'sleep', '2'], { env: { ...process.env, BATON_HEAVY_DIR: d.replace(/\\/g, '/'), BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '', BATON_HEAVY_POLL: '0.2' }, stdio: 'ignore' })
   for (let i = 0; i < 50 && !existsSync(join(d, 'slot-1', 'pid')); i++) await new Promise((r) => setTimeout(r, 100))
   const t = Date.now()
@@ -108,7 +108,7 @@ bashIt('heavy.sh: with every slot held by a live process it says so once and wai
 })
 
 bashIt('heavy.sh: a signal frees the slot and stops the command; BATON_MACHINE=0 and a nested call run the command at once', () => {
-  const d = mkdtempSync(join(tmpdir(), 'heavy-')).replace(/\\/g, '/')
+  const d = tempDir('heavy-').replace(/\\/g, '/')
   const r = spawnSync(BASH, ['-c', `bash "${script('heavy.sh')}" sleep 30 & p=$!; sleep 1; kill -TERM $p; wait $p; echo "rc=$?"; ls "$BATON_HEAVY_DIR" | wc -l`], {
     encoding: 'utf8', timeout: 15000, env: { ...process.env, BATON_HEAVY_DIR: d, BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '' },
   })
@@ -119,7 +119,7 @@ bashIt('heavy.sh: a signal frees the slot and stops the command; BATON_MACHINE=0
 })
 
 bashIt('heavy.sh: a signal takes down the command and its grandchildren, and the slot is freed only once they are gone', () => {
-  const d = mkdtempSync(join(tmpdir(), 'heavy-')).replace(/\\/g, '/')
+  const d = tempDir('heavy-').replace(/\\/g, '/')
   const marker = `${d}/survived.txt`
   const r = spawnSync(BASH, ['-c', `bash "${script('heavy.sh')}" bash -c '(sleep 3; echo survived > "${marker}") & wait' & p=$!; sleep 1.5; ls "$BATON_HEAVY_DIR" | grep -c slot-; kill -TERM $p; wait $p; echo "rc=$?"; ls "$BATON_HEAVY_DIR" | grep -c slot-; sleep 3.5; test -e "${marker}" && echo SURVIVED || echo gone`], {
     encoding: 'utf8', timeout: 20000, env: { ...process.env, BATON_HEAVY_DIR: d, BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '', BATON_EVENTS: '0' },
@@ -128,7 +128,7 @@ bashIt('heavy.sh: a signal takes down the command and its grandchildren, and the
 })
 
 bashIt('heavy.sh: when the limits cannot be read it uses one slot and runs, never loops', () => {
-  const d = mkdtempSync(join(tmpdir(), 'heavy-'))
+  const d = tempDir('heavy-')
   const r = heavySh(d, ['bash', '-c', 'echo ran'], { BATON_HEAVY_SLOTS: '', NODE_OPTIONS: '--import file:///no/such/module.mjs' }, { timeout: 15000 })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout.trim(), 'ran')
@@ -136,7 +136,7 @@ bashIt('heavy.sh: when the limits cannot be read it uses one slot and runs, neve
 })
 
 bashIt('heavy.sh: a reclaim lock left by a killed judge is taken over once it is a minute old, and the dead slot goes with it', () => {
-  const d = mkdtempSync(join(tmpdir(), 'heavy-'))
+  const d = tempDir('heavy-')
   mkdirSync(join(d, 'slot-1')); writeFileSync(join(d, 'slot-1', 'pid'), deadPid())
   mkdirSync(join(d, 'slot-1.reclaim'))
   const old = new Date(Date.now() - 5 * 60 * 1000)

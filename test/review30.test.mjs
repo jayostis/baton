@@ -2,9 +2,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, readFileSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync, utimesSync, readFileSync, existsSync } from 'node:fs'
 import { join, basename } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { isFinished, summarize } from '../scripts/lib/transcript.mjs'
@@ -21,7 +21,7 @@ const endTurn = JSON.stringify({ type: 'assistant', message: { id: 'e', model: '
 const handback = JSON.stringify({ type: 'assistant', message: { id: 'h', model: 'claude-sonnet-5-5', content: [{ type: 'tool_use', name: 'SubagentHandback', input: {} }], usage: { input_tokens: 1, cache_read_input_tokens: 299999 } } })
 
 function session(agents) {
-  const project = mkdtempSync(join(tmpdir(), 'r30-'))
+  const project = tempDir('r30-')
   const dir = join(project, 'sess')
   mkdirSync(join(dir, 'subagents'), { recursive: true })
   writeFileSync(join(project, 'sess.jsonl'), turn('m1', 5000, undefined, 'claude-opus-5-5') + '\n')
@@ -45,7 +45,7 @@ const epicMode = (verb, baton) =>
 
 // B1
 test('B1: outside an epic the model hook blocks nothing, from the session or from inside a subagent', () => {
-  const env = { BATON_HOME: mkdtempSync(join(tmpdir(), 'r30b-')) }
+  const env = { BATON_HOME: tempDir('r30b-') }
   for (const tool_input of [{ subagent_type: 'Explore', prompt: 'x' }, { subagent_type: 'Plan', prompt: 'x' }, { subagent_type: 'claude-code-guide', prompt: 'x' }, { subagent_type: 'baton:deliver:deliver-tests-agent', prompt: 'x' }, { prompt: 'x' }]) {
     assert.equal(hook('require-model.mjs', { tool_name: 'Agent', tool_input }, env).status, 0, JSON.stringify(tool_input))
     assert.equal(hook('require-model.mjs', { tool_name: 'Agent', tool_input, agent_id: 'a1', agent_type: 'general-purpose' }, env).status, 0)
@@ -53,7 +53,7 @@ test('B1: outside an epic the model hook blocks nothing, from the session or fro
 })
 
 test('B1: inside an epic (marker for the session, or BATON_EPIC=1) only an unnamed general-purpose dispatch is blocked', () => {
-  const baton = mkdtempSync(join(tmpdir(), 'r30b-'))
+  const baton = tempDir('r30b-')
   const on = epicMode('on', baton)
   assert.equal(on.status, 0, on.stderr)
   const env = { BATON_HOME: baton }
@@ -108,7 +108,7 @@ test('S2: a reused name goes to the newest agent by mtime', () => {
 
 // S3
 test('S3: --self prefers CLAUDE_CODE_SESSION_ID, then the newest transcript', () => {
-  const home = mkdtempSync(join(tmpdir(), 'home-'))
+  const home = tempDir('home-')
   const folder = join(home, '.claude', 'projects', 'C--dev-x')
   mkdirSync(folder, { recursive: true })
   writeFileSync(join(folder, 'mine.jsonl'), '')
@@ -139,7 +139,7 @@ test('S4: windows compare instants, so an offset timestamp lands where it falls'
 })
 
 test('S4: history keeps a session stamped inside a window given by date', () => {
-  const projects = mkdtempSync(join(tmpdir(), 'hist-'))
+  const projects = tempDir('hist-')
   const proj = join(projects, 'p')
   mkdirSync(join(proj, 's', 'subagents'), { recursive: true })
   writeFileSync(join(proj, 's.jsonl'), JSON.stringify({ type: 'user', timestamp: '2026-10-30T20:00:00-07:00', message: { role: 'user', content: 'epic-9 epic-9' } }) + '\n' + turn('t', 1000, '2026-10-30T20:00:00-07:00') + '\n')
@@ -171,7 +171,7 @@ test('S7: the role is the first word of the dispatch description; an agent past 
 // S8
 test('S8: the SubagentStop hook appends the agent ledger row to the run log and never blocks', () => {
   const { dir } = session([['a1', [turn('x', 1000), turn('y', 2000)], { name: 'builder-1', description: 'builder: step 3', finished: true }]])
-  const baton = mkdtempSync(join(tmpdir(), 'r30b-'))
+  const baton = tempDir('r30b-')
   const stop = (input, env = {}) => spawnSync(process.execPath, [script('ledger-hook.mjs')], { input, encoding: 'utf8', env: { ...process.env, BATON_HOME: baton, ...env } })
   const r = stop(JSON.stringify({ session_id: 'sess', cwd: root, hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'general-purpose', agent_transcript_path: join(dir, 'subagents', 'agent-a1.jsonl') }))
   assert.equal(r.status, 0, r.stderr)

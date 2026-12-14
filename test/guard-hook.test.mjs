@@ -4,9 +4,10 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, realpathSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { writeFileSync, realpathSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { verdict, segments } from '../scripts/guard-hook.mjs'
@@ -22,7 +23,7 @@ const git = (cwd, ...args) => {
 
 // A bare origin, a main clone of it on main with a branch `feature`, and a linked worktree on `feature`.
 function repos() {
-  const root = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'g-'))))
+  const root = fwd(realpathSync(tempDir('g-')))
   git(root, 'init', '--bare', '-b', 'main', 'o.git')
   git(root, 'clone', 'o.git', 'main')
   const main = `${root}/main`
@@ -140,7 +141,7 @@ test('segments: splits on && || ; | and newlines outside quotes, follows cd, and
 })
 
 test('guard: a scratch repository, one without an origin or under Temp, is not a main clone', () => {
-  const root = fwd(realpathSync(mkdtempSync(join(tmpdir(), 'g-'))))
+  const root = fwd(realpathSync(tempDir('g-')))
   git(root, 'init', 'scratch')
   const scratch = `${root}/scratch`
   writeFileSync(join(scratch, 'a.txt'), 'a\n')

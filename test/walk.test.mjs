@@ -4,9 +4,9 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { walkItems, uncovered, walkOf } from '../scripts/walk-check.mjs'
@@ -14,7 +14,6 @@ import { dispatch } from '../scripts/dispatch.mjs'
 import { main as ledgerMain } from '../scripts/ledger.mjs'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url))
-const tmp = () => mkdtempSync(join(tmpdir(), 'walk-'))
 const LIST = '# Walk: the epic\n\nDrive what shipped.\n\n1. Home first screen (#77)\n2. Status page (#78)\n   1. a nested detail, not an item\n3. Hub search box (#768)\n\nNotes: screenshots at 500 px.\n'
 const ALL = 'Walked the preview.\n\n1. walked: the first screen reads well\n2. not walked: the page 404s on the preview\n- 3. **walked**: search finds the term\n'
 
@@ -32,7 +31,7 @@ test('walkItems reads the top-level numbered items; uncovered names those the ha
 })
 
 test('walk-check.mjs exits 0 when every item is reported, 1 naming the missing ones, 2 for an input with no list', () => {
-  const dir = tmp()
+  const dir = tempDir('walk-')
   writeFileSync(join(dir, 'input.md'), LIST)
   writeFileSync(join(dir, 'ok.md'), ALL)
   writeFileSync(join(dir, 'half.md'), '1. walked\n')
@@ -49,7 +48,7 @@ test('walk-check.mjs exits 0 when every item is reported, 1 naming the missing o
 })
 
 test('dispatch.mjs refuses a walk without an input file that holds a numbered list', () => {
-  const dir = tmp()
+  const dir = tempDir('walk-')
   const config = join(dir, 'project.md')
   writeFileSync(config, '# c\n')
   const env = { BATON_PROJECT_CONFIG: config }
@@ -63,7 +62,7 @@ test('dispatch.mjs refuses a walk without an input file that holds a numbered li
 
 // A session folder with one walk agent whose prompt's line 3 is the input file, ending in a SubagentHandback call.
 function session({ description = 'walk: w7 #64 what shipped', handback = ALL, viaTool = true } = {}) {
-  const project = tmp()
+  const project = tempDir('walk-')
   const input = join(project, 'walk-input.md').replace(/\\/g, '/')
   writeFileSync(input, LIST)
   const subs = join(project, 'sess', 'subagents')
