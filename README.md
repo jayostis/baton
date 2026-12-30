@@ -128,7 +128,8 @@ A project's own file lives in that project, never here.
   with one line on stderr. `scripts/heavy.sh <command>` is a recommended helper, not enforced: bash, so a PowerShell
   user calls it through the Bash tool, with `timeout: 600000` because it waits for a free slot. It holds local suites to
   `heavy_slots` folders under the temp directory, runs the command in its own process group and kills the group on a
-  signal before freeing the slot, reclaims a dead owner's slot, and sizes pytest-xdist's `-n auto` to its share of the
+  signal before freeing the slot, reclaims a dead owner's slot, tells a waiter who holds each slot (command and start time,
+  and again once one has been held 10 minutes, with one `heavy-long` event), and sizes pytest-xdist's `-n auto` to its share of the
   cpus. It reads the slot count from `BATON_HEAVY_SLOTS`, else from `baton-machine.json` in the temp directory, which the
   dispatch hook refreshes from the project config (the plugin's options are not in the Bash tool's environment), else from
   the machine; with none readable, one slot. The config `epic-mode.mjs on` was given comes before both, so the folder a
@@ -148,7 +149,7 @@ A project's own file lives in that project, never here.
   leaves it.
 - **Pace**, `references/pace.md`: sharpen from the first step, and mark time without becoming the slow part. In an epic the
   hooks and scripts that already run append events (`dispatch`, `launched`, `handback`, `heavy-wait`, `heavy-start`,
-  `heavy-end`, `ci-wait-start`, `ci-wait-end`, `merge`, and `scripts/mark.mjs <label> [k=v...]` by hand) to
+  `heavy-end`, `heavy-long`, `ci-wait-start`, `ci-wait-end`, `merge`, and `scripts/mark.mjs <label> [k=v...]` by hand) to
   `<session-dir>/baton-events.jsonl`, or for a script with no session id to `baton-heavy-events.jsonl` in the temp
   directory; `BATON_EVENTS=0` turns it off. `ledger.mjs <session-dir> --time` reads them with each agent's transcript
   (wall, tool and model time, tool time by kind, the longest calls): per step the wall clock to merge, heavy cpu and

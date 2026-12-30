@@ -3,7 +3,8 @@
 # `heavy_slots` slots (scripts/machine.mjs), waits for a free one, runs the command, and gives the slot back on exit,
 # including on a signal, after the command and everything it started are gone (it runs in its own process group, which a
 # signal takes down whole). A slot is a folder under $BATON_HEAVY_DIR (default <tmp>/baton-heavy) holding the pid of its
-# owner; a slot whose owner is dead is taken over. The slot count is BATON_HEAVY_SLOTS, else the limits file the dispatch hook
+# owner, its command and its start; a slot whose owner is dead is taken over. A waiter prints who holds each slot, and
+# again once one has been held BATON_HEAVY_LONG seconds (default 600), for which one heavy-long event is written. The slot count is BATON_HEAVY_SLOTS, else the limits file the dispatch hook
 # writes from the project config, else the machine's own (scripts/machine.mjs); with none of them readable, one slot.
 # Called from the Bash tool with `timeout: 600000`: it waits for a slot as long as the suites ahead of it run. pytest's `-n auto` is sized to this command's share of the cpus.
 # It also appends heavy-wait, heavy-start and heavy-end to the epic's event log (scripts/event.mjs): the command's first 120
@@ -62,26 +63,62 @@ stop() {
 trap 'stop 130' INT
 trap 'stop 143' TERM
 
+cmd="$*"; cmd="${cmd:0:120}"; cmd="${cmd//$'\n'/ }"
+long="${BATON_HEAVY_LONG:-600}"
+case "$long" in ''|*[!0-9]*) long=600 ;; esac
+
+# Sets hpid, hat (epoch start; empty when the slot's owner wrote none) and holder, the line that says who holds slot $1.
+read_holder() {
+  local clock
+  hpid="$(cat "$1/pid" 2>/dev/null)"; hat=""; clock=""
+  [ -f "$1/since" ] && read -r hat clock < "$1/since"
+  hcmd="$(cat "$1/cmd" 2>/dev/null)"
+  holder="pid $hpid, since ${clock:-an unknown time}: ${hcmd:-unknown command}"
+}
+
+# Once per holder this waiter says a slot is held long; the first waiter to see it writes the event.
+seen=" "
+report_long() {
+  local i s held
+  for i in $(seq 1 "$slots"); do
+    s="$dir/slot-$i"
+    [ -f "$s/since" ] || continue
+    read_holder "$s"
+    [ -n "$hat" ] || continue
+    held=$(( $(date +%s) - hat ))
+    [ "$held" -ge "$long" ] || continue
+    case "$seen" in *" $i:$hpid:$hat "*) continue ;; esac
+    seen="$seen$i:$hpid:$hat "
+    echo "heavy.sh: slot $i held $(( held / 60 ))m$(printf '%02d' $(( held % 60 )))s: $holder" >&2
+    mkdir "$s/long" 2>/dev/null && ev heavy-long cmd="$hcmd" holder_pid="$hpid" held_s="$held" waiting="$cmd"
+  done
+}
+
 told=""
 t0=$SECONDS
 while [ -z "$slot" ]; do
   for i in $(seq 1 "$slots"); do
     s="$dir/slot-$i"
     [ -d "$s" ] && reclaim "$s"
-    if mkdir "$s" 2>/dev/null; then echo "$$" > "$s/pid"; slot="$s"; break; fi
+    if mkdir "$s" 2>/dev/null; then
+      printf '%s\n' "$cmd" > "$s/cmd"; date '+%s %H:%M:%S' > "$s/since"; echo "$$" > "$s/pid"; slot="$s"; break
+    fi
   done
   [ -n "$slot" ] && break
   if [ -z "$told" ]; then
-    echo "heavy.sh: all $slots heavy slots are taken (pids: $(cat "$dir"/slot-*/pid 2>/dev/null | tr '\n' ' ')); waiting for one" >&2
+    echo "heavy.sh: all $slots heavy slots are taken; waiting for one" >&2
+    for i in $(seq 1 "$slots"); do
+      [ -f "$dir/slot-$i/pid" ] && { read_holder "$dir/slot-$i"; echo "heavy.sh: slot $i: $holder" >&2; }
+    done
     told=1
   fi
+  report_long
   sleep "${BATON_HEAVY_POLL:-2}"
 done
 
 export BATON_HEAVY_HELD=1
 waited=0; [ -n "$told" ] && waited=$(( SECONDS - t0 ))
 started=$SECONDS
-cmd="$*"; cmd="${cmd:0:120}"
 [ "$waited" -ge 1 ] && ev heavy-wait cmd="$cmd" wait_s="$waited"
 busy="$(ev heavy-start cmd="$cmd" wait_s="$waited" --busy)"
 # bash's own `times`, read in this shell (in a $(...) it would be a subshell's, which has no children).
