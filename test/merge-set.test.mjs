@@ -242,7 +242,10 @@ bashIt('merge-set.sh: whichever gh call fails, it says STOP or merges the whole 
   const total = control.calls().length
   assert.ok(total > 20, `${total} calls`)
   const wrong = []
-  for (let n = 1; n <= total; n++) {
+  // Every call takes minutes (each is a run of the script): BATON_SWEEP=1 fails each in turn, after a change to
+  // merge-set.sh or gate.sh; otherwise five, spread over the run. The tests below hold the reads that once passed.
+  const step = process.env.BATON_SWEEP === '1' ? 1 : Math.ceil(total / 5)
+  for (let n = 1; n <= total; n += step) {
     const s = setup(whole())
     const r = s.exec({ STUB_FAIL_AT: String(n) }, wholeArgs)
     const calls = s.calls()

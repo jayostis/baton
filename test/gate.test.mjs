@@ -35,7 +35,7 @@ const PR_ONLY = 'on: [pull_request]\njobs:\n  tests:\n    runs-on: ubuntu-latest
 // merges or fails as told, and reports main's run on the merge commit as told.
 function stubGh({
   mergeExit = 0, workflow = PR_ONLY, mainConclusion = 'success', base = 'main', body = '', head = 'abc123',
-  headRef = '', prState = 'OPEN',
+  headRef = '', prState = 'OPEN', checksFail = '',
 } = {}) {
   const dir = tempDir('gh-').replace(/\\/g, '/')
   const log = `${dir}/calls.log`
@@ -52,7 +52,7 @@ case "$1 $2" in
       *"--json body"*) cat "${dir}/body.md" ;;
       *) echo "${head} CLEAN ${base} ${headRef}" ;;
     esac ;;
-  "pr checks") case "$*" in *"-q '.[]|.name'"*|*".[]|.name"*) echo build ;; *) ;; esac ;;
+  "pr checks") ${checksFail && `echo "${checksFail}" >&2; exit 1;`} case "$*" in *"-q '.[]|.name'"*|*".[]|.name"*) echo build ;; *) ;; esac ;;
   "api graphql") echo 0 ;;
   "api repos/o/r/contents/.github/workflows?ref=${head}")
     echo .github/workflows/check.yml; echo .github/workflows/README.md ;;
@@ -80,6 +80,15 @@ esac
     run: (args, env = {}) => spawnSync(BASH, [gate, 'o/r', '5', ...args], { cwd, encoding: 'utf8', timeout: 60000, env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, BATON_EVENTS: '0', BATON_CLONES_ROOT: '', BATON_PROJECT_CONFIG: '', BATON_MACHINE_FILE: `${dir}/none.json`, ...env } }),
   }
 }
+
+bashIt('gate.sh does not pass when the checks could not be read: an empty answer is not a green one', () => {
+  const s = stubGh({ checksFail: 'HTTP 502: Bad Gateway' })
+  const r = s.run(['--merge'])
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /cannot read .*checks: HTTP 502/)
+  assert.doesNotMatch(s.calls(), /^pr merge/m)
+  assert.equal(stubGh({ checksFail: "no checks reported on the 'x' branch" }).run([]).status, 0)
+})
 
 bashIt('gate.sh --merge exits non-zero, with gh\'s message, when gh pr merge fails; it does not say merged', () => {
   const r = stubGh({ mergeExit: 1 }).run(['--merge'])

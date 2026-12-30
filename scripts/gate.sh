@@ -54,7 +54,12 @@ for _ in $(seq 1 12); do
   sleep 10
 done
 judged "$head"
-bad=$(gh pr checks "$pr" -R "$repo" --json name,state -q '.[]|select(.state!="SUCCESS" and .state!="SKIPPED")|"\(.state)\t\(.name)"')
+# A call that failed says nothing of the checks; gh also exits 1 on a head that has none.
+checkserr=$(mktemp)
+bad=$(gh pr checks "$pr" -R "$repo" --json name,state -q '.[]|select(.state!="SUCCESS" and .state!="SKIPPED")|"\(.state)\t\(.name)"' 2>"$checkserr") \
+  || grep -q '^no checks reported' "$checkserr" \
+  || { echo "GATE DOES NOT PASS: cannot read $repo#$pr's checks: $(cat "$checkserr")" >&2; rm -f "$checkserr"; exit 1; }
+rm -f "$checkserr"
 pending=$(printf '%s\n' "$bad" | awk -F'\t' '$1=="PENDING"||$1=="QUEUED"||$1=="IN_PROGRESS"' )
 unallowed=$(printf '%s\n' "$bad" | while IFS=$'\t' read -r st nm; do
   [ -z "$nm" ] && continue
