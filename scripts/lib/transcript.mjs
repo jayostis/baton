@@ -51,23 +51,60 @@ export function mainModel(summary) {
   return Object.entries(summary.models).sort((a, b) => b[1] - a[1])[0]?.[0] || 'unknown'
 }
 
-// Has the agent handed back? The harness records it: the agent's meta.json carries `finished: true` once it has and
-// no such key while it runs, so with a meta file that is the answer. An end_turn in the transcript is not: an agent
-// waiting on a background task ends its turn dozens of times and is still working. Only with no meta file does the
-// transcript decide: its last response ended the turn or called SubagentHandback, and nothing but tool results has
-// arrived since. A message sent after that resumes it from its whole transcript.
+// The harness's words to an agent that must hand back through the tool, and its refusal of a tool it no longer has.
+const OFFERED = 'Your final report is delivered through SubagentHandback'
+const TOOL_GONE = 'No such tool available'
+
+const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => c.text ?? '').join('') : '')
+// What the harness puts in a user turn on its own (a reminder, a background task's notice), which is nobody's message.
+const fromHarness = (text) => /^\s*(<system-reminder>|\[SYSTEM NOTIFICATION)/.test(text)
+
+// What the transcript says about SubagentHandback: whether the agent was given it, whether a call of it went through
+// (a hook may refuse one), and whether a message has arrived since.
+function handbackOf(records) {
+  let offered = false
+  let resumed = false
+  const calls = new Map()
+  for (const { type, isMeta, message } of records) {
+    const content = message?.content
+    const parts = Array.isArray(content) ? content : []
+    if (type === 'assistant') {
+      for (const c of parts) if (c.type === 'tool_use' && c.name === 'SubagentHandback') { offered = true; resumed = false; calls.set(c.id, true) }
+    } else if (type === 'user') {
+      if (isMeta && textOf(content).includes(OFFERED)) offered = true
+      for (const c of parts) {
+        if (c.type !== 'tool_result' || !calls.has(c.tool_use_id) || !c.is_error) continue
+        calls.set(c.tool_use_id, false)
+        if (JSON.stringify(c.content ?? '').includes(TOOL_GONE)) offered = false
+      }
+      const said = typeof content === 'string' ? content : textOf(parts.filter((c) => c.type !== 'tool_result'))
+      if (said && !fromHarness(said) && [...calls.values()].includes(true)) resumed = true
+    }
+  }
+  return { offered, called: [...calls.values()].includes(true), resumed }
+}
+
+// Has the agent handed back? An agent that was given SubagentHandback has when a call of it went through: its meta.json
+// may say `finished` while it only waits on its own background command. A message after the call resumes it, and it
+// counts as running until meta.json says `finished` again. Without the tool, the meta.json decides: it carries
+// `finished: true` once the agent has handed back. With no meta file either, the transcript does: its last response ended
+// the turn, and nothing but tool results has arrived since. A message sent after that resumes it from its whole
+// transcript.
 export function isFinished(path) {
   if (!existsSync(path)) return false
-  const meta = path.replace(/\.jsonl$/, '.meta.json')
-  if (existsSync(meta)) {
-    try { return JSON.parse(readFileSync(meta, 'utf8')).finished === true } catch {}
-  }
-  let last = null
-  let resumed = false
+  let meta = null
+  try { meta = JSON.parse(readFileSync(path.replace(/\.jsonl$/, '.meta.json'), 'utf8')) } catch {}
+  const records = []
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line) continue
-    let record
-    try { record = JSON.parse(line) } catch { continue }
+    try { records.push(JSON.parse(line)) } catch {}
+  }
+  const handback = handbackOf(records)
+  if (handback.offered) return handback.called && (meta?.finished === true || !handback.resumed)
+  if (meta) return meta.finished === true
+  let last = null
+  let resumed = false
+  for (const record of records) {
     if (record.type === 'assistant' && record.message?.model !== '<synthetic>') { last = record; resumed = false }
     else if (last && record.type === 'user') {
       const content = record.message?.content
@@ -75,7 +112,5 @@ export function isFinished(path) {
     }
   }
   if (!last || resumed) return false
-  const content = Array.isArray(last.message?.content) ? last.message.content : []
-  return content.some((c) => c.type === 'tool_use' && c.name === 'SubagentHandback') ||
-    last.message?.stop_reason === 'end_turn' || last.message?.stop_reason === 'stop_sequence'
+  return last.message?.stop_reason === 'end_turn' || last.message?.stop_reason === 'stop_sequence'
 }

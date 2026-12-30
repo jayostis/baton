@@ -345,3 +345,28 @@ test('--self prints the resume line with HANDOFF.md\'s full path on a yes, and w
   assert.equal(line(self(1000, true)).length, 1, 'a no, with a HANDOFF.md there')
   assert.deepEqual(line(self(1000, false)), [], 'a no, and nothing to resume')
 })
+
+// The shape of an agent that was given SubagentHandback: the harness's reminder, the call, its result.
+const offered = JSON.stringify({ type: 'user', isMeta: true, message: { role: 'user', content: '<system-reminder>\nYour final report is delivered through SubagentHandback: call it when done.\n</system-reminder>' } })
+const call = (id) => JSON.stringify({ type: 'assistant', message: { id, model: 'claude-sonnet-5-5', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: 'SubagentHandback', input: {} }], usage: { input_tokens: 1 } } })
+const answer = (id, error) => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: error ?? 'handed back', ...(error ? { is_error: true } : {}) }] } })
+const notice = JSON.stringify({ type: 'user', isMeta: true, message: { role: 'user', content: '[SYSTEM NOTIFICATION - NOT USER INPUT]\nA background command completed.' } })
+
+test('an agent that has SubagentHandback has handed back once it called it, whatever `finished` says before that', () => {
+  const done = { finished: true }
+  const cases = {
+    waiting: [[offered, ended], done, false],
+    woken: [[offered, ended, notice, turn('w2', 1000)], done, false],
+    handed: [[offered, call('h'), answer('h')], done, true],
+    early: [[offered, call('h'), answer('h')], {}, true],
+    late: [[offered, call('h'), answer('h'), notice, turn('l2', 1000)], {}, true],
+    refused: [[offered, call('h'), answer('h', 'list every item first'), ended], done, false],
+    again: [[offered, call('h'), answer('h'), resumed, turn('a2', 1000)], {}, false],
+    againDone: [[offered, call('h'), answer('h'), resumed], done, true],
+    gone: [[offered, call('h'), answer('h', 'Error: No such tool available: SubagentHandback.'), ended], done, true],
+    untooled: [[ended], done, true],
+    quoting: [[JSON.stringify({ type: 'user', message: { role: 'user', content: 'Your final report is delivered through SubagentHandback, the brief says.' } }), ended], done, true],
+  }
+  const { dir } = session(Object.entries(cases).map(([id, [lines, meta]]) => [id, lines, { name: id, ...meta }]))
+  for (const [id, [, , want]] of Object.entries(cases)) assert.equal(isFinished(join(dir, 'subagents', `agent-${id}.jsonl`)), want, id)
+})
