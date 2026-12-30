@@ -77,10 +77,12 @@ then `Test: <targeted command>` and `Rerun: <probe results rerun on the head>`, 
 word for word; `dispatch.mjs` refuses it past ten findings or without those lines. Never `/baton:pr loop` in an epic.
 
 **Merge.** Only through `bash ${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh <owner/repo> <pr> [--merge --wait-main] [--allow <check>]...`,
-in the background, once reviewed and green. Running the epic is merge permission; never ask unless the maintainer
-withdrew it. The gate reads state itself, never a review: confirm the head is the one reviewed (or a fix round's push it covered). `--allow` is only for a check a Depends-On partner's PR turns green. Pairs merge back to
-back. The gate names the jobs the PR never ran (main only); with some, it waits on main's new head, exit 3 if red;
-else start the `wait-ci.sh --commit` line it prints. A red main is the next fix.
+in the background, once reviewed and green. Running the epic is merge permission unless the maintainer withdrew it.
+The gate never reads a review: confirm the head is the one reviewed (or a fix round's push it covered). `--allow` is
+only for a check a Depends-On partner's PR turns green. A set that merges together goes through
+`scripts/merge-set.sh <owner/repo>#<pr>@<reviewed sha>...`, producer first. The gate names the jobs the PR never ran
+(main only); with some, it waits on main's new head, exit 3 if red; else start the `wait-ci.sh --commit` line it
+prints. A red main is the next fix.
 A clone meant to sit off its default branch is marked `git config baton.homeBranch <branch>`; the guard and the clones report then treat it as home.
 
 **Walk.** When the last PR is merged, the `walk` role, `walk.md`, drives what shipped from a numbered list

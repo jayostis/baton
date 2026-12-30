@@ -70,6 +70,8 @@ lines. The briefs refer to its entries by these names; each is a command, a path
 | `worktree`, `review_worktree` | tools that give a builder a worktree per step and a reviewer a standing one |
 | `verify_command`, `test_targeted` | the pre-push gate, and how to run only the tests a change affects |
 | `depends_on` | how PRs in different repos name each other, and the order they merge |
+| `refresh_job` | the one CI job `merge-set.sh` reruns, where it is not green, before it merges a set; unset, it reruns none |
+| `release_after_merge` | the release assets `merge-set.sh` waits for after a merge, comma-separated `<owner/repo glob>=<tag, {sha} being the merge commit>:<asset>`; unset, it waits for none |
 | `stop_line` | the only conditions on which the orchestrator stops to ask |
 | `rulings` | settled decisions, each with its reason |
 | `traps` | a folder of dated entries, each with the test that proves it, loaded by grep on a topic, never pasted |
@@ -97,6 +99,13 @@ A project's own file lives in that project, never here.
   main-only jobs it waits on the new head itself and exits 3 when it is red.
   `wait-ci.sh <owner/repo> <pr>|--commit <sha>` blocks until every run on the head finishes and exits 0 only when
   all passed or were skipped.
+- **A set that merges together**, `scripts/merge-set.sh <owner/repo>#<pr>@<reviewed sha>... [--combined
+  <owner/repo>#<pr>:<job>]`: refuses before doing anything when a head is not the reviewed one; reruns only the job
+  `refresh_job` names, on the newest run of each workflow; merges in the order given through `gate.sh`; waits for the
+  asset `release_after_merge` names for a repository; stops at the first refusal. `--combined` first reruns the job that
+  checks the set together, and needs it green with a log that names, for every other pull request given, its repository
+  and on the same line the head given (or a merge commit whose second parent it is). Exit 0 all merged, 1 refused, 2
+  usage.
 - **Ledger**, `scripts/ledger.mjs`: reads the session transcripts, so it costs no tokens and needs no token. Per agent: turns,
   peak context, cache read and write, output, minutes, and **cost units**. Slices with `--since`, `--until`, `--wave`;
   totals per wave against a budget in `waves.json`; `--agent <id>` prints the line for a handback; `--self --waves <file>`
