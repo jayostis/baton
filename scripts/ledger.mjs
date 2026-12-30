@@ -6,7 +6,8 @@
 //   node ledger.mjs --project <project-dir> --since <ISO> --until <ISO>      every session in a project folder
 //   node ledger.mjs <session-dir> --waves <waves.json> [--wave <name>]       slice and total by wave
 //   node ledger.mjs <session-dir> --agent <id-or-name-fragment>              one line, for a handback; for a walk, the walk check under it (exit 1 when it fails)
-//   node ledger.mjs --self [--waves <waves.json>]   one line: this session's last context and, with waves, whether to hand off
+//   node ledger.mjs --self [--waves <waves.json>]   one line: this session's last context and, with waves, whether to hand off;
+//                                                on a yes, or with a HANDOFF.md beside waves.json, the line that resumes the epic
 //   node ledger.mjs --all --since <ISO> --until <ISO> --clip                 every session on the machine, cut to the window
 //   node ledger.mjs ... --clip                                                count only turns inside --since/--until
 //   node ledger.mjs ... --percentiles                                         count, median, p90 and max of units per role and model
@@ -26,7 +27,7 @@
 // --strict. Cost units and the weights behind them are in references/roles.json.
 
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs'
-import { join, basename, dirname } from 'node:path'
+import { join, basename, dirname, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { summarize, mainModel, instant } from './lib/transcript.mjs'
 import { loadRoles, units, show, familyOf } from './lib/roles.mjs'
@@ -185,6 +186,17 @@ export function selfLine(sessionDir, waves = {}, roles = loadRoles(), now = new 
     handOff,
     log: `handoff-decision at=${now.toISOString()} session=${basename(sessionDir)} wave=${name} last_context=${s.lastContext} turns=${turns} predicted_units=${saved} handed_off=${handOff ? 'yes' : 'no'}`,
   }
+}
+
+// What to give the maintainer: the resume line for the HANDOFF.md in the run folder, which holds waves.json. Printed on a
+// yes, before the file is written, and whenever the file is there.
+export function resumeLines(wavesPath, handOff) {
+  if (!wavesPath) return []
+  const path = join(dirname(resolve(wavesPath)), 'HANDOFF.md')
+  const written = existsSync(path)
+  if (!handOff && !written) return []
+  const line = `/baton:epic resume ${path.replace(/\\/g, '/')}`
+  return [written ? 'To continue in a fresh session, give the maintainer this line:' : 'HANDOFF.md is not written yet: write it there, then give the maintainer this line:', line]
 }
 
 // The decision lines selfLine printed and the orchestrator pasted into run.md, read back.
@@ -355,6 +367,7 @@ export function main(args) {
     }
     console.log(out.line)
     if (out.log) console.log(out.log)
+    for (const line of resumeLines(flag('--waves'), out.handOff)) console.log(line)
     return 0
   }
   const wave = flag('--wave') ? waves[flag('--wave')] : undefined

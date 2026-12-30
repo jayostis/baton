@@ -1,7 +1,7 @@
 ---
 name: epic
 description: Run an epic as its orchestrator — plan, one critical read, waves of agents dispatched by a role table, a cost ledger at every handback, merge through the gate, status to the maintainer, handoff to a fresh session at your own context ceiling, then a retro that proposes changes to baton as one PR. Use when the maintainer names an epic, a folder of step issues, or says to run the plan.
-argument-hint: "<epic> | resume <epic> | retro <epic>"
+argument-hint: "<epic> | resume <path> | retro <epic>"
 ---
 
 # /baton:epic
@@ -14,15 +14,16 @@ your impression of the spend.
 1. **Project config.** Read once: `${user_config.project_config}`, else `.baton/project.md` in the repo you are in.
    Without one, ask for it and stop.
 2. **Run folder** `<epic>/`: a name with no slash means `<run_folders>/<name>` from the config; a path is used as
-   given. Without `run_folders`, ask. Working state only: `HANDOFF.md` (template
-   `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`), `run.md`, `waves.json`, `steps/`, `notes/<step>.md`. `resume` reads
-   `HANDOFF.md` and continues; GitHub is the record, this machine a cache.
+   given. Without `run_folders`, ask. A run folder is never inside a session's temp space (the OS temp folder or a
+   `scratchpad`): `epic-mode.mjs on` refuses such a `run_folders`; `~/.baton/runs` is durable. Working state only: `HANDOFF.md` (template
+   `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`), `run.md`, `waves.json`, `steps/`, `notes/<step>.md`. `resume` takes
+   the folder or its `HANDOFF.md`, reads that and continues; GitHub is the record, this machine a cache.
 
    Anything lasting (design, research, results, decisions, reports) goes on GitHub the same turn. Delete the run folder when the epic closes; a paused epic keeps it.
 
 3. **Roles.** `${CLAUDE_PLUGIN_ROOT}/references/roles.json` is the table: role, model, effort, token target, brief.
    Briefs are in `${CLAUDE_PLUGIN_ROOT}/skills/epic/`.
-4. **Epic mode.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/epic-mode.mjs on` marks this session as an epic, which turns on the hooks:
+4. **Epic mode.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/epic-mode.mjs on <config> <run folder>` marks this session as an epic, which turns on the hooks:
    model, dispatch, shell guard, walk check; `off` when the retro is done.
 5. **Lessons.** `${CLAUDE_PLUGIN_ROOT}/references/lessons.md`, tagged by role. Read the `[orchestrator]` and `[all]`
    lines now; each brief names the tag its agent reads.
@@ -31,8 +32,9 @@ your impression of the spend.
 ## The loop
 
 **Plan.** One issue per step, from `${CLAUDE_PLUGIN_ROOT}/references/epic-step.yml`: problem, in and out of scope,
-the check that goes red first, files by name, settled sections cited. Fallout from a settled ruling is applied and
-said in one line, never raised again. A page or copy step declares `kind: page`; `dispatch.mjs` refuses it without
+the check that goes red first, files by name, and its prior decisions (open to challenge). Fallout from one is applied
+and said in one line. A step that finds one wrong says so with the source's text and does not build around it; disliking
+one stops nothing. A page or copy step declares `kind: page`; `dispatch.mjs` refuses it without
 `--approved <file>`, the story and audience the maintainer approved as plain text.
 
 **One critical read** before anything is built: the `critical-read` role, brief `critical-read.md`, over all the steps
@@ -46,15 +48,14 @@ is the recommended way to run a local suite, in the Bash tool with `timeout: 600
 (`{"w1": {"from": "<ISO now>", "budgetUnits": N}}`) and close it with `"to"` when its last PR merges. `budgetUnits` is cost
 units: the sum of the wave's agents' role targets at first, then from the ledger.
 
-**Sharpen first** (`references/pace.md`). The pilot also measures the loop: after its handback, a review of
-`ledger.mjs <session-dir> --time` names what will repeat N times and its cost each time; the tools that cut it come
-from that. Wave 0 builds what every step will run and tries it on the pilot before wave 1. One agent whose
-description key is `sharpen:` runs past the caps. At each wave boundary the top sink of `--time` gets one fix first.
+**Sharpen first** (`references/pace.md`): the pilot measures the loop, wave 0 builds what every step will run, and at
+each wave boundary the top sink of `ledger.mjs <session-dir> --time` gets one fix first, by a `sharpen:` agent that runs
+past the caps.
 
 **Dispatch.** Every general-purpose `Agent` call takes its prompt from
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs <role> "<step key>" "<subject>" [--input <file>] [--slot <n>]`, which prints the
-`description` to pass (`fix: w3 s07b words`: the role key, the step key, a fix's reason; the ledger reads role and step
-from it), the model and effort, the prompt's five lines and a reviewer's `review_worktree` call. Pass them as printed;
+`description` (`fix: w3 s07b words`, which the ledger reads), the model, effort and prompt lines, and a reviewer's
+`review_worktree` call. Pass them as printed;
 the `PreToolUse` hook refuses an unnamed model. Then add only what the issue lacks (rulings, seam names,
 suites that cannot go green yet), once. Before dispatching a fix, name the code path that shows the behaviour.
 
@@ -73,18 +74,21 @@ you, logged. Related PRs may share one reviewer. Its prompt names the red log, t
 
 **Fix.** A fresh `fix` agent, brief `fix.md`, given the findings file and the branch, not the history. The findings
 file opens with `Reason: <word>` (words, test, review, ci-red, flake, conflict, other), which goes in the description,
-then `Test: <targeted command>` and `Rerun: <probe results rerun on the head>`, and quotes the reviewer and any ruling
+then `Test: <targeted tests, formatter, linter>` and `Rerun: <probe results rerun on the head>`, and quotes the reviewer and any ruling
 word for word; `dispatch.mjs` refuses it past ten findings or without those lines. Never `/baton:pr loop` in an epic.
 
 **Merge.** Only through `bash ${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh <owner/repo> <pr> [--merge --wait-main] [--allow <check>]...`,
-in the background, once reviewed and green. Running the epic is merge permission; never ask unless the maintainer
-withdrew it. The gate reads state itself, never a review: confirm the head is the one reviewed (or a fix round's push it covered). `--allow` is only for a check a Depends-On partner's PR turns green. Pairs merge back to
-back. The gate names the jobs the PR never ran (main only); with some, it waits on main's new head, exit 3 if red;
-else start the `wait-ci.sh --commit` line it prints. A red main is the next fix.
+in the background, once reviewed and green. Running the epic is merge permission unless the maintainer withdrew it.
+The gate never reads a review: confirm the head is the one reviewed (or a fix round's push it covered). `--allow` is
+only for a check a Depends-On partner's PR turns green. A set that merges together goes through
+`scripts/merge-set.sh <owner/repo>#<pr>@<reviewed sha>...`, producer first. The gate names the jobs the PR never ran
+(main only); with some, it waits on main's new head, exit 3 if red; else start the `wait-ci.sh --commit` line it
+prints. A red main is the next fix.
 A clone meant to sit off its default branch is marked `git config baton.homeBranch <branch>`; the guard and the clones report then treat it as home.
 
 **Walk.** When the last PR is merged, the `walk` role, `walk.md`, drives what shipped from a numbered list
 (`--input`); a hook holds its handback until every item is reported. Its findings become issues; count them.
+Parts may run side by side, each prompt saying so.
 
 ## Sharpen as you go
 
@@ -103,14 +107,14 @@ standing rulings issue, with your lean, batched. Do not wait on an answer you ca
 ## Cost
 
 - Run `ledger.mjs <session-dir> --waves <epic>/waves.json --strict` at each wave's end and when a
-  status is due. It warns on an agent past the context ceiling or its target, and a wave past its budget.
+  status is due.
 - Status to the maintainer at wave boundaries and when a budget is exceeded: what merged (titles with links), what waits
   on them, reviews and skips, decisions made without them, a usage line from the ledger.
 
 ## Your own context
 
 You are the most expensive agent: every turn re-reads your whole context. At each wave boundary, and only there, run `ledger.mjs --self --waves <epic>/waves.json`. It prints your last context and whether a fresh session would save at least `handoff.minimumUnitsSaved`. On yes: stop dispatching, write `HANDOFF.md`, push what is unpushed, and
-tell the maintainer to start a fresh session with `/baton:epic resume <epic>`. On no, carry on. Either way, paste the
+give the maintainer the `/baton:epic resume <absolute path>` line it prints, for a fresh session. On no, carry on. Either way, paste the
 `handoff-decision` line it prints into `run.md`. Never judge your context from memory or a compaction summary.
 
 ## Retro

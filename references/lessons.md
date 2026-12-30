@@ -1,6 +1,5 @@
 # Lessons. One line each: [role] rule (what it cost) (no check: why no script, hook or test can enforce it). Capped, tested.
 # Roles: all, orchestrator, critical-read, builder, reviewer, fix, mechanical, walk. A check comes first; a covered line is deleted.
-[all] Scratch repros go under a short path in Temp; a long scratchpad path broke tests three times (no check: a hook cannot tell a scratch folder from a project's own)
 [all] Write a file with Edit or Write, never node -e: the Bash tool halves a doubled backslash and files may be CRLF on disk, and scripted edits wrecked three files in one epic (no check: node -e also reads, and its writes are invisible to a command-line hook)
 [all] Only one Docker run at a time, behind the project's lock; never remove a lock you did not take (three OOM kills, one stolen timing lock) (no check: the lock is the project's, and nothing records who took it)
 [all] A background command wakes you only after your turn ends: start none you need before reporting, stop every one you started before handing back, and say so on the handback's background line (a builder re-sent its handback three times at 470k context; two agents left work running in the next epic) (no check: a hook does not see an agent's background tasks)

@@ -145,9 +145,9 @@ test('apply: removes what plan listed with git worktree remove, never forcing; p
 })
 
 test('nameMatcher: a glob matches one folder name; only wildcards, or a separator, match nothing', () => {
-  const m = nameMatcher('cascade-evals-*')
-  assert.deepEqual(['cascade-evals-1a', 'cascade-evals-'].map(m), [true, true])
-  assert.deepEqual(['xcascade-evals-1', 'cascade-eval-1'].map(m), [false, false])
+  const m = nameMatcher('acme-evals-*')
+  assert.deepEqual(['acme-evals-1a', 'acme-evals-'].map(m), [true, true])
+  assert.deepEqual(['xacme-evals-1', 'acme-eval-1'].map(m), [false, false])
   assert.equal(nameMatcher('a.b?')('a.bz'), true)
   assert.equal(nameMatcher('a.b?')('aXbz'), false, 'a dot is a dot')
   for (const bad of ['*', '?*', '**', '../*', 'a/*', 'a\\*', '']) assert.equal(nameMatcher(bad)('anything'), false, bad)
@@ -160,32 +160,32 @@ test('temp: a matching, old, unkept folder goes; the rest stay, with why; --appl
     mkdirSync(`${l.tmp}/${name}`)
     for (const f of files) put(`${name}/${f}`, 'x'.repeat(1000))
   }
-  for (const n of ['old', 'stuck', 'new', 'inner', 'wt', 'repo']) mk(`cascade-evals-${n}`)
-  mk('kept-pod-1'); mk('unrelated'); mk('cascade-evals-deep', [])
-  mkdirSync(`${l.tmp}/cascade-evals-deep/sub`)
-  put('cascade-evals-wt/.git', 'gitdir: elsewhere'); put('cascade-evals-wt/new.txt', 'uncommitted')
-  mkdirSync(`${l.tmp}/cascade-evals-repo/.git`)
-  put('cascade-evals-file.txt', 'x')
-  put('cascade-evals-deep/sub/.git', 'gitdir: elsewhere'); put('cascade-evals-deep/sub/new.txt', 'untracked')
-  const old = ['old', 'stuck', 'inner', 'wt', 'repo', 'deep'].map((n) => `cascade-evals-${n}`)
-  for (const n of [...old, 'kept-pod-1', 'unrelated']) age(`${l.tmp}/${n}`)
-  put('cascade-evals-inner/fresh.txt', 'written a minute ago')
-  const clean = { temp_patterns: ['cascade-evals-*', 'kept-pod-*', '*'], keep: [`${l.tmp}/kept-pod-1`] }
+  for (const n of ['old', 'stuck', 'new', 'inner', 'wt', 'repo']) mk(`acme-evals-${n}`)
+  mk('kept-dir-1'); mk('unrelated'); mk('acme-evals-deep', [])
+  mkdirSync(`${l.tmp}/acme-evals-deep/sub`)
+  put('acme-evals-wt/.git', 'gitdir: elsewhere'); put('acme-evals-wt/new.txt', 'uncommitted')
+  mkdirSync(`${l.tmp}/acme-evals-repo/.git`)
+  put('acme-evals-file.txt', 'x')
+  put('acme-evals-deep/sub/.git', 'gitdir: elsewhere'); put('acme-evals-deep/sub/new.txt', 'untracked')
+  const old = ['old', 'stuck', 'inner', 'wt', 'repo', 'deep'].map((n) => `acme-evals-${n}`)
+  for (const n of [...old, 'kept-dir-1', 'unrelated']) age(`${l.tmp}/${n}`)
+  put('acme-evals-inner/fresh.txt', 'written a minute ago')
+  const clean = { temp_patterns: ['acme-evals-*', 'kept-dir-*', '*'], keep: [`${l.tmp}/kept-dir-1`] }
   const p = plan({ root: l.root, tmp: l.tmp, clean, fetch: false })
-  assert.deepEqual(p.temp.map((t) => t.path.split('/').pop()), ['cascade-evals-old', 'cascade-evals-stuck'])
+  assert.deepEqual(p.temp.map((t) => t.path.split('/').pop()), ['acme-evals-old', 'acme-evals-stuck'])
   const holdsGit = 'holds a .git: a worktree or repo, left to the worktree pass'
   const recent = 'written in the last 2 hours'
   assert.deepEqual(Object.fromEntries(p.keptTemp.map((k) => [k.path.split('/').pop(), k.why])), {
-    'cascade-evals-file.txt': 'not a folder',
-    'cascade-evals-deep': holdsGit,
-    'cascade-evals-wt': holdsGit,
-    'cascade-evals-repo': holdsGit,
-    'cascade-evals-inner': recent,
-    'cascade-evals-new': recent,
-    'kept-pod-1': 'under keep',
+    'acme-evals-file.txt': 'not a folder',
+    'acme-evals-deep': holdsGit,
+    'acme-evals-wt': holdsGit,
+    'acme-evals-repo': holdsGit,
+    'acme-evals-inner': recent,
+    'acme-evals-new': recent,
+    'kept-dir-1': 'under keep',
   })
   assert.ok(p.temp.every((t) => t.bytes === 1000))
-  assert.equal(existsSync(`${l.tmp}/cascade-evals-old`), true, 'planning removes nothing')
+  assert.equal(existsSync(`${l.tmp}/acme-evals-old`), true, 'planning removes nothing')
   const busy = () => Object.assign(new Error('busy'), { code: 'EBUSY' })
   const r = apply(p, {
     remove: (path) => {
@@ -193,26 +193,26 @@ test('temp: a matching, old, unkept folder goes; the rest stay, with why; --appl
       return removeFolder(path)
     },
   })
-  assert.match(r.lines.join('\n'), /temp .*cascade-evals-old: removed/)
-  assert.match(r.lines.join('\n'), /temp .*cascade-evals-stuck: skipped \(EBUSY\)/)
+  assert.match(r.lines.join('\n'), /temp .*acme-evals-old: removed/)
+  assert.match(r.lines.join('\n'), /temp .*acme-evals-stuck: skipped \(EBUSY\)/)
   assert.equal(r.freed, 1000)
   const left = readdirSync(l.tmp).sort()
-  const stays = old.filter((n) => n !== 'cascade-evals-old')
-  assert.deepEqual(left, [...stays, 'cascade-evals-file.txt', 'cascade-evals-new', 'kept-pod-1', 'unrelated'].sort())
+  const stays = old.filter((n) => n !== 'acme-evals-old')
+  assert.deepEqual(left, [...stays, 'acme-evals-file.txt', 'acme-evals-new', 'kept-dir-1', 'unrelated'].sort())
 })
 
 test('the command: lists, removes with --apply, reads the config, says when it has no clones folder', () => {
   const l = layout({ bare: true })
-  mkdirSync(`${l.tmp}/cascade-evals-old`)
-  writeFileSync(`${l.tmp}/cascade-evals-old/f.bin`, 'x'.repeat(2048))
-  age(`${l.tmp}/cascade-evals-old`)
+  mkdirSync(`${l.tmp}/acme-evals-old`)
+  writeFileSync(`${l.tmp}/acme-evals-old/f.bin`, 'x'.repeat(2048))
+  age(`${l.tmp}/acme-evals-old`)
   mkdirSync(`${l.tmp}/keep-me`); age(`${l.tmp}/keep-me`)
   const config = `${l.base}/project.md`
-  const section = `## clean\ntemp_patterns: cascade-evals-*, keep-*\nkeep: "${l.tmp}/keep-me", /c/zz/yy\n`
+  const section = `## clean\ntemp_patterns: acme-evals-*, keep-*\nkeep: "${l.tmp}/keep-me", /c/zz/yy\n`
   writeFileSync(config, `${section}\n## machine\nheavy_slots: 2\n`)
   assert.deepEqual(
     readClean({ BATON_PROJECT_CONFIG: config }),
-    { temp_patterns: ['cascade-evals-*', 'keep-*'], keep: [`${l.tmp}/keep-me`, win ? 'c:/zz/yy' : '/c/zz/yy'] },
+    { temp_patterns: ['acme-evals-*', 'keep-*'], keep: [`${l.tmp}/keep-me`, win ? 'c:/zz/yy' : '/c/zz/yy'] },
     'a quoted keep and a /c/ one are read as the paths they name',
   )
   const env = {
@@ -224,13 +224,13 @@ test('the command: lists, removes with --apply, reads the config, says when it h
   }
   const listed = go()
   assert.equal(listed.status, 0, listed.stderr)
-  assert.match(listed.stdout, /would remove temp .*cascade-evals-old \(0\.00 GB\)/)
+  assert.match(listed.stdout, /would remove temp .*acme-evals-old \(0\.00 GB\)/)
   assert.match(listed.stdout, /would remove 0 worktrees and 1 temp folders/)
   assert.match(listed.stdout, /kept 1 temp folders that match: under keep/)
   assert.match(listed.stdout, /run with --apply/)
-  assert.equal(existsSync(`${l.tmp}/cascade-evals-old`), true)
+  assert.equal(existsSync(`${l.tmp}/acme-evals-old`), true)
   const done = go('--apply')
-  assert.match(done.stdout, /temp .*cascade-evals-old: removed/)
+  assert.match(done.stdout, /temp .*acme-evals-old: removed/)
   assert.deepEqual(readdirSync(l.tmp), ['keep-me'])
   const noClones = { ...env, BATON_CLONES_ROOT: '', BATON_PROJECT_CONFIG: '' }
   const lost = spawnSync(process.execPath, [script], { cwd: tmpdir(), encoding: 'utf8', env: noClones })

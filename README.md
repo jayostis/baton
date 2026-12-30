@@ -20,7 +20,7 @@ A baton is the object that exists only to be handed over. Both of `deliver`'s ex
 | `/baton:issue` | `review` · `create` · `groom` | reads, files, edits an issue |
 | `/baton:pr` | `status` · `comments` · `review` · `followup` · `loop` · `ci` | reads, posts, pushes |
 | `/baton:deliver` | *(none — takes an issue number)* | one issue through the pipeline, stopping before merge |
-| `/baton:epic` | `<folder>` · `resume <folder>` · `retro <folder>` | orchestrates an epic: plan, critical read, waves, ledger, gate, handoff, retro |
+| `/baton:epic` | `<folder>` · `resume <folder or HANDOFF.md>` · `retro <folder>` | orchestrates an epic: plan, critical read, waves, ledger, gate, handoff, retro |
 | `/baton:tdd` | *(none)* | red-green-refactor; two agents depend on it |
 
 No verb is a default: a bare `/baton:pr <n>` or `/baton:issue <n>` runs its read-only verb and says the verb was missing.
@@ -66,12 +66,14 @@ lines. The briefs refer to its entries by these names; each is a command, a path
 
 | entry | what it is |
 |---|---|
-| `run_folders` | the folder epics' run folders live in; a bare name (a name with no slash) means `<run_folders>/<name>`, and without it the skill asks |
+| `run_folders` | the folder epics' run folders live in; a bare name (a name with no slash) means `<run_folders>/<name>`, and without it the skill asks. Never inside a session's temp space: `epic-mode.mjs on` refuses one under the OS temp folder or a `scratchpad` folder; `~/.baton/runs` is durable |
 | `worktree`, `review_worktree` | tools that give a builder a worktree per step and a reviewer a standing one |
 | `verify_command`, `test_targeted` | the pre-push gate, and how to run only the tests a change affects |
 | `depends_on` | how PRs in different repos name each other, and the order they merge |
+| `refresh_job` | the one CI job `merge-set.sh` reruns, where it is not green, before it merges a set; unset, it reruns none |
+| `release_after_merge` | the release assets `merge-set.sh` waits for after a merge, comma-separated `<owner/repo glob>=<tag, {sha} being the merge commit>:<asset>`; unset, it waits for none |
 | `stop_line` | the only conditions on which the orchestrator stops to ask |
-| `rulings` | settled decisions, each with its reason |
+| `rulings` | prior decisions (open to challenge), each with its reason: a step that finds one wrong says so with the source's text and does not build around it |
 | `traps` | a folder of dated entries, each with the test that proves it, loaded by grep on a topic, never pasted |
 | `probes` | per-repository probe lists for reviewers |
 | `locks` | the lock primitive for Docker and timed runs |
@@ -88,8 +90,9 @@ A project's own file lives in that project, never here.
   `Agent` hook refuses one that does not. Defaults: critical read Opus; builder Sonnet; review of new logic Opus, of a
   small diff Sonnet; fix always a fresh Sonnet at medium effort with at most ten findings; mechanical steps Haiku.
 - **Gate and CI wait**, `scripts/gate.sh` and `scripts/wait-ci.sh`, both `<owner/repo>` and `gh` only. `gate.sh <owner/repo> <pr>
-  [--merge [--wait-main]] [--allow <check>]...` is the only merge path: it reads mergeability, checks on the head and threads
-  itself, and never bypasses BLOCKED, UNKNOWN or BEHIND. It names the jobs the PR never ran because they run on main only
+  [--merge [--wait-main]] [--head <full sha>] [--allow <check>]...` is the only merge path: it reads mergeability, checks on
+  the head and threads itself, never bypasses BLOCKED, UNKNOWN or BEHIND, and merges only the head it judged (with
+  `--head`, only that one). It names the jobs the PR never ran because they run on main only
   (`scripts/main-only.mjs` over the workflows at the PR's head); after a merge it prints the `wait-ci.sh --commit` line
   for the base's new head, names main clones beside the repo that are off their default branch and fast-forwards the
   merged repo's clone (`scripts/clones.mjs`) and removes the merged branch's worktrees from it (clean ones at or behind
@@ -97,10 +100,17 @@ A project's own file lives in that project, never here.
   main-only jobs it waits on the new head itself and exits 3 when it is red.
   `wait-ci.sh <owner/repo> <pr>|--commit <sha>` blocks until every run on the head finishes and exits 0 only when
   all passed or were skipped.
+- **A set that merges together**, `scripts/merge-set.sh <owner/repo>#<pr>@<reviewed sha>... [--combined
+  <owner/repo>#<pr>:<job>]`: refuses before doing anything when a head is not the reviewed one or the project config cannot be read; reruns only the job
+  `refresh_job` names, on the newest run of each workflow; merges in the order given through `gate.sh`; waits for the
+  asset `release_after_merge` names for a repository; stops at the first refusal. `--combined` first reruns the job that
+  checks the set together, and needs it green with a log that names, for every other pull request given, its repository
+  and on the same line the head given (or a merge commit whose second parent it is). Exit 0 all merged, 1 refused, 2
+  usage.
 - **Ledger**, `scripts/ledger.mjs`: reads the session transcripts, so it costs no tokens and needs no token. Per agent: turns,
   peak context, cache read and write, output, minutes, and **cost units**. Slices with `--since`, `--until`, `--wave`;
   totals per wave against a budget in `waves.json`; `--agent <id>` prints the line for a handback; `--self --waves <file>`
-  prints the orchestrator's last context, whether to hand off at this wave boundary, and the `handoff-decision` line for `run.md`; `--handoffs <run.md> --next <session-dir>` reads those lines back against the next session; `--percentiles` gives each role's p90 by model; `--pace` gives rounds and minutes per step (the step id in an agent's description) and flags two rounds or a builder past twice the builders' median, which the orchestrator reads at every handback; `--all --clip` reads every
+  prints the orchestrator's last context, whether to hand off at this wave boundary, the `handoff-decision` line for `run.md`, and, on a yes or with a `HANDOFF.md` beside `waves.json`, the `/baton:epic resume <absolute path>` line; `--handoffs <run.md> --next <session-dir>` reads those lines back against the next session; `--percentiles` gives each role's p90 by model; `--pace` gives rounds and minutes per step (the step id in an agent's description) and flags two rounds or a builder past twice the builders' median, which the orchestrator reads at every handback; `--all --clip` reads every
   session on the machine inside a window, for calibration; `--strict` exits 1 on an agent past the ceiling or a wave over budget.
 - **Cost units** weight each token kind and each model; the weights in `roles.json` are list-price ratios, checked
   against the meter's dollars. The calibration from units to a percent of the week comes from the maintainer's usage
@@ -128,10 +138,12 @@ A project's own file lives in that project, never here.
   with one line on stderr. `scripts/heavy.sh <command>` is a recommended helper, not enforced: bash, so a PowerShell
   user calls it through the Bash tool, with `timeout: 600000` because it waits for a free slot. It holds local suites to
   `heavy_slots` folders under the temp directory, runs the command in its own process group and kills the group on a
-  signal before freeing the slot, reclaims a dead owner's slot, and sizes pytest-xdist's `-n auto` to its share of the
+  signal before freeing the slot, reclaims a dead owner's slot, tells a waiter who holds each slot (command and start time,
+  and again once one has been held 10 minutes, with one `heavy-long` event), and sizes pytest-xdist's `-n auto` to its share of the
   cpus. It reads the slot count from `BATON_HEAVY_SLOTS`, else from `baton-machine.json` in the temp directory, which the
   dispatch hook refreshes from the project config (the plugin's options are not in the Bash tool's environment), else from
-  the machine; with none readable, one slot. `node scripts/machine.mjs` prints the limits. `BATON_MACHINE=0` turns the
+  the machine; with none readable, one slot. The config `epic-mode.mjs on` was given comes before both, so the folder a
+  call runs in does not change an epic's limits. `node scripts/machine.mjs` prints the limits. `BATON_MACHINE=0` turns the
   hook off and `heavy.sh` into a plain exec.
 - **The disk**: the same hook refuses any dispatch when the drive holding the clones root has less than `disk_floor_gb`
   free (the `machine` section, default 20; decimals are fine, `0` turns the floor off, a negative or non-number falls
@@ -147,7 +159,7 @@ A project's own file lives in that project, never here.
   leaves it.
 - **Pace**, `references/pace.md`: sharpen from the first step, and mark time without becoming the slow part. In an epic the
   hooks and scripts that already run append events (`dispatch`, `launched`, `handback`, `heavy-wait`, `heavy-start`,
-  `heavy-end`, `ci-wait-start`, `ci-wait-end`, `merge`, and `scripts/mark.mjs <label> [k=v...]` by hand) to
+  `heavy-end`, `heavy-long`, `ci-wait-start`, `ci-wait-end`, `merge`, and `scripts/mark.mjs <label> [k=v...]` by hand) to
   `<session-dir>/baton-events.jsonl`, or for a script with no session id to `baton-heavy-events.jsonl` in the temp
   directory; `BATON_EVENTS=0` turns it off. `ledger.mjs <session-dir> --time` reads them with each agent's transcript
   (wall, tool and model time, tool time by kind, the longest calls): per step the wall clock to merge, heavy cpu and
@@ -155,7 +167,9 @@ A project's own file lives in that project, never here.
   went and the top three sinks. It is beside `--pace`, not in it. A fix agent's description carries its round's reason
   (`fix: w3 s07b words`: words, test, review, ci-red, flake, conflict, other), which `--pace` counts and flags when seen
   twice. `scripts/dispatch.mjs <role> "<step key>" "<subject>"` prints the description, model, effort and the prompt's five
-  lines, with a reviewer's `review_worktree` call and slot from the project config. One agent whose description key is
+  lines, each agent's own scratch folder (`<run folder>/out/<step>/<role>-<n>/`, the run folder being the one `epic-mode.mjs
+  on <config> <run folder>` recorded, else the one the input file is in), the path of the handback block, and a
+  reviewer's `review_worktree` call and slot from the project config. One agent whose description key is
   `sharpen:` runs past the caps. The dispatch hook also adds up to three lines of pace flags to a dispatch (the step is on
   a second or later round, a round reason seen twice with no `Sharpened` line in the run log since, an agent of the
   dispatched role past twice that role's median, slot waits over ten minutes in the wave); it warns, never blocks, and is

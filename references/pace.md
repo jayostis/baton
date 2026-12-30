@@ -7,6 +7,7 @@ already runs; no agent spends a turn on measuring, and nobody profiles unless `-
 
 `<session-dir>/baton-events.jsonl`, one JSON object per line: `dispatch`, `launched` and `handback` (the hooks), `heavy-wait`,
 `heavy-start` and `heavy-end` (`scripts/heavy.sh`: command, seconds waited for a slot, wall and cpu seconds, exit),
+`heavy-long` (a waiter: a slot held over 10 minutes, its command and holder),
 `ci-wait-start` and `ci-wait-end` (`scripts/wait-ci.sh`), `merge` (`scripts/gate.sh --merge`). `node ${CLAUDE_PLUGIN_ROOT}/scripts/mark.mjs <label> [k=v...]`
 marks a key point no hook sees; use it rarely. Heavy events from an agent that has no session id in its environment go
 to `baton-heavy-events.jsonl` in the temp directory, joined by time window and working directory. cpu is bash's `times`

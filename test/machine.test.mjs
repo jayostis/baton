@@ -3,7 +3,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './lib/temp.mjs'
 import { spawnSync, spawn } from 'node:child_process'
@@ -13,6 +13,8 @@ import { loadRoles } from '../scripts/lib/roles.mjs'
 
 // heavy.sh and the hooks append events to the epic's log; these tests are not epics, and must not write to a real one.
 process.env.BATON_EVENTS = '0'
+// Nor may machine.mjs read the config a live epic session recorded.
+process.env.BATON_HOME = tempDir('machine-home-')
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
 const GB = 2 ** 30
@@ -118,6 +120,22 @@ bashIt('heavy.sh: a signal frees the slot and stops the command; BATON_MACHINE=0
   assert.equal(heavySh(d, []).status, 2)
 })
 
+bashIt('heavy.sh: a signal while the slot is being taken leaves no slot behind', () => {
+  // A stand-in for one command of the taking sleeps once it has done its work, and the signal arrives then.
+  for (const [tool, when] of [['mkdir', '*/slot-1'], ['date', "'+%s %H:%M:%S'"]]) {
+    const d = tempDir('heavy-').replace(/\\/g, '/')
+    const bin = tempDir('heavy-bin-').replace(/\\/g, '/')
+    writeFileSync(join(bin, tool), `#!/usr/bin/env bash\ncommand -p ${tool} "$@" || exit 1\ncase "\${!#}" in ${when.replaceAll("'", '"')}) : > "${bin}/reached"; command -p sleep 2 ;; esac\n`)
+    chmodSync(join(bin, tool), 0o755)
+    const sh = `PATH="$(cd "${bin}" && pwd):$PATH" bash "${script('heavy.sh')}" echo ran & p=$!; for i in $(seq 1 100); do [ -f "${bin}/reached" ] && break; sleep 0.1; done; kill -TERM $p; wait $p; echo "rc=$?"; ls "$BATON_HEAVY_DIR" | wc -l`
+    const r = spawnSync(BASH, ['-c', sh], {
+      encoding: 'utf8', timeout: 30000, env: { ...process.env, BATON_HEAVY_DIR: d, BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '', BATON_EVENTS: '0' },
+    })
+    assert.equal(existsSync(join(bin, 'reached')), true, `${tool}: the stand-in ran`)
+    assert.match(r.stdout, /^rc=143\s+0\s*$/, `${tool}: ${r.stdout}${r.stderr}`)
+  }
+})
+
 bashIt('heavy.sh: a signal takes down the command and its grandchildren, and the slot is freed only once they are gone', () => {
   const d = tempDir('heavy-').replace(/\\/g, '/')
   const marker = `${d}/survived.txt`
@@ -145,4 +163,41 @@ bashIt('heavy.sh: a reclaim lock left by a killed judge is taken over once it is
   assert.equal(r.stdout.trim(), 'ran')
   assert.doesNotMatch(r.stderr, /waiting/)
   assert.deepEqual(readdirSync(d), [])
+})
+
+bashIt('heavy.sh: a waiter is told who holds the slot, again once it is held long, and one heavy-long event is written', async () => {
+  const d = tempDir('heavy-')
+  const log = join(tempDir('heavy-events-'), 'events.jsonl')
+  const base = { ...process.env, BATON_HEAVY_DIR: d.replace(/\\/g, '/'), BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '', BATON_HEAVY_POLL: '0.2' }
+  const start = (args, env = {}) => {
+    const child = spawn(BASH, [script('heavy.sh'), ...args], { env: { ...base, ...env } })
+    const run = { err: '' }
+    child.stderr.on('data', (x) => { run.err += x })
+    child.stdout.resume()
+    run.done = new Promise((r) => child.on('close', r))
+    return run
+  }
+  const holder = start(['sleep', '4'])
+  for (let i = 0; i < 80 && !existsSync(join(d, 'slot-1', 'pid')); i++) await new Promise((r) => setTimeout(r, 100))
+  const env = { BATON_EVENTS: '', BATON_EVENTS_FILE: log, BATON_HEAVY_LONG: '2' }
+  const waiters = [start(['echo', 'one'], env), start(['echo', 'two'], env)]
+  assert.deepEqual(await Promise.all([holder, ...waiters].map((w) => w.done)), [0, 0, 0])
+  for (const w of waiters) {
+    assert.match(w.err, /slot 1: pid \d+, since \d\d:\d\d:\d\d: sleep 4$/m)
+    assert.equal(w.err.match(/slot 1 held 0m0\ds: pid \d+, since \d\d:\d\d:\d\d: sleep 4$/gm)?.length, 1, w.err)
+  }
+  const long = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'heavy-long')
+  assert.equal(long.length, 1, 'one event for the holder, however many wait')
+  assert.equal(long[0].cmd, 'sleep 4')
+  assert.ok(long[0].held_s >= 2)
+  assert.deepEqual(readdirSync(d), [], 'the slot is released with all it held')
+})
+
+bashIt('heavy.sh: a slot held by a script that wrote only its pid is waited for, its command unknown', () => {
+  const d = tempDir('heavy-').replace(/\\/g, '/')
+  const r = spawnSync(BASH, ['-c', `(mkdir "${d}/slot-1"; echo $BASHPID > "${d}/slot-1/pid"; sleep 2) & sleep 0.5; bash "${script('heavy.sh')}" echo ran`], {
+    encoding: 'utf8', timeout: 15000, env: { ...process.env, BATON_HEAVY_DIR: d, BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '', BATON_HEAVY_POLL: '0.2', BATON_HEAVY_LONG: '1' },
+  })
+  assert.equal(r.stdout.trim(), 'ran', r.stderr)
+  assert.match(r.stderr, /slot 1: pid \d+, since an unknown time: unknown command$/m)
 })

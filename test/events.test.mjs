@@ -17,6 +17,8 @@ import { eventOf } from '../scripts/events-hook.mjs'
 import { dispatch, render, reviewCall } from '../scripts/dispatch.mjs'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
+// A dispatch.mjs run from here must not read the session's own epic, whose run folder it would write into.
+const noEpic = () => ({ BATON_HOME: tempDir('home-'), CLAUDE_CODE_SESSION_ID: '' })
 const quiet = (fn) => {
   const log = console.log
   const out = []
@@ -324,10 +326,10 @@ test('dispatch.mjs leaves lines 4 and 5 of a cold-read blank, takes a fix round\
   assert.throws(refused, /no project config/)
   const sharpen = dispatch({ role: 'sharpen', step: 'w1 s00', subject: 'the top sink' }, { env })
   assert.match(sharpen.lines[1], /skills\/epic\/builder\.md$/)
-  const cli = spawnSync(process.execPath, [script('dispatch.mjs'), 'builder', 'w1 s01', 'sub'], { env: { ...process.env, ...env }, encoding: 'utf8' })
+  const cli = spawnSync(process.execPath, [script('dispatch.mjs'), 'builder', 'w1 s01', 'sub'], { env: { ...process.env, ...noEpic(), ...env }, encoding: 'utf8' })
   assert.equal(cli.status, 0)
   assert.match(cli.stdout, /^description: builder: w1 s01 sub\nmodel: sonnet\neffort: high\n---\n1\. sub\n2\. /)
-  assert.equal(spawnSync(process.execPath, [script('dispatch.mjs'), 'builder', 'nope', 'sub'], { env: { ...process.env, ...env } }).status, 2)
+  assert.equal(spawnSync(process.execPath, [script('dispatch.mjs'), 'builder', 'nope', 'sub'], { env: { ...process.env, ...noEpic(), ...env } }).status, 2)
 })
 
 test('dispatch.mjs refuses a findings file past ten findings or without its Test and Rerun lines, and a step file that cites a line number', () => {
@@ -360,7 +362,7 @@ test('dispatch.mjs: a step file of kind page needs --approved, the text the main
   const plain = join(dir, 'plain.md')
   writeFileSync(plain, '# A script\n\nThe kind: page word in prose is not a declaration.\n')
   assert.equal(dispatch({ role: 'builder', step: 'w2 s06', subject: 'x', input: plain }, { env }).approved, null)
-  const cli = spawnSync(process.execPath, [script('dispatch.mjs'), 'builder', 'w2 s05', 'status page', '--input', step, '--approved', approved], { env: { ...process.env, ...env }, encoding: 'utf8' })
+  const cli = spawnSync(process.execPath, [script('dispatch.mjs'), 'builder', 'w2 s05', 'status page', '--input', step, '--approved', approved], { env: { ...process.env, ...noEpic(), ...env }, encoding: 'utf8' })
   assert.equal(cli.status, 0, cli.stderr)
 })
 
@@ -415,4 +417,52 @@ test('the time split\'s heavy list is extended from the project config\'s heavy_
   assert.equal(kindOf('Bash', { command: 'pytest -q' }, extra), 'heavy', 'the built-in list stays')
   assert.equal(extraHeavy(''), null)
   assert.equal(extraHeavy('(unclosed'), null)
+})
+
+test('dispatch.mjs gives each agent its own scratch folder in the run folder, and the handback block by its full path', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '')
+  const run = tempDir('run-').replace(/\\/g, '/')
+  mkdirSync(join(run, 'steps'))
+  writeFileSync(join(run, 'waves.json'), '{}')
+  const input = join(run, 'steps', 's07b.md')
+  writeFileSync(input, '# step\n')
+  const env = { BATON_PROJECT_CONFIG: config(), BATON_HOME: tempDir('home-') }
+  const b = dispatch({ role: 'builder', step: 'w3 s07b', subject: 'x', input }, { env })
+  assert.equal(b.scratch, `${run}/out/w3-s07b/builder-1/`, 'found from the input file')
+  assert.equal(existsSync(b.scratch), true, 'made at dispatch, so the next one takes another')
+  assert.equal(b.handback, `${root}/references/handback.md`)
+  const out = render(b).split('\n')
+  assert.ok(out.includes(`scratch: ${run}/out/w3-s07b/builder-1/ (your only place for scratch files)`), render(b))
+  assert.ok(out.includes(`handback: ${root}/references/handback.md`))
+  assert.equal(b.lines.length, 5, 'the five numbered lines stay as they are')
+  assert.equal(dispatch({ role: 'review-small', step: 'w0 #641', subject: 'x', input }, { env }).scratch, `${run}/out/w0-641/review-small-1/`)
+  assert.equal(dispatch({ role: 'builder', step: 'w3 s07b', subject: 'y', input }, { env }).scratch, `${run}/out/w3-s07b/builder-2/`, 'two agents of one role on one step share none')
+
+  const recordedRun = tempDir('rec-').replace(/\\/g, '/')
+  mkdirSync(join(env.BATON_HOME, 'epic'))
+  writeFileSync(join(env.BATON_HOME, 'epic', 's9'), JSON.stringify({ run: recordedRun }))
+  const r = dispatch({ role: 'builder', step: 'w1 s01', subject: 'x', input: 'https://github.com/o/r/issues/1' }, { env: { ...env, CLAUDE_CODE_SESSION_ID: 's9' } })
+  assert.equal(r.scratch, `${recordedRun}/out/w1-s01/builder-1/`, 'the run folder epic-mode.mjs on recorded, with no input file')
+
+  const none = dispatch({ role: 'builder', step: 'w1 s01', subject: 'x' }, { env })
+  assert.equal(none.scratch, null)
+  assert.ok(none.notes.some((n) => /no run folder/.test(n)), none.notes.join())
+  const cold = dispatch({ role: 'cold-read', step: 'w2 s06a', subject: 'the page', brief: '/n/cold.md', input }, { env })
+  assert.deepEqual([cold.scratch, cold.handback], [null, null], 'a cold reader opens nothing but the page')
+})
+
+test('dispatch.mjs warns when a findings file\'s Test: commands name no formatter or linter', () => {
+  const env = { BATON_PROJECT_CONFIG: config() }
+  const dir = tempDir('fx-')
+  const warned = (tests) => {
+    const path = join(dir, 'findings.md')
+    writeFileSync(path, `Reason: review\n${tests}\nRerun: none\n\n1. a\n`)
+    return dispatch({ role: 'fix', step: 'w1 s01', subject: 'x', input: path }, { env }).notes.filter((n) => /formatter/.test(n))
+  }
+  for (const only of ['Test: node --test a.test.js', 'Targeted tests: pytest -n 2 tests/test_a.py', 'Test: cargo test -p x && npx tsc -b', 'Test: node --test test/format.test.mjs test/lint.test.mjs']) {
+    assert.match(warned(only)[0] ?? '', /names only tests/, only)
+  }
+  for (const full of ['Test: cargo fmt --check && cargo clippy && cargo test', 'Test: npm test && npm run lint', 'Test: ruff check . && pytest tests/a.py', 'Test: node --test a.test.js\nTest: npx prettier --check src', 'Test: npm run test:a && npm run format:check', 'Test: sh verify.sh check']) {
+    assert.deepEqual(warned(full), [], full)
+  }
 })

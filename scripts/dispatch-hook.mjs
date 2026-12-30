@@ -21,7 +21,7 @@ import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadRoles } from './lib/roles.mjs'
 import { keyOf, stepOf } from './lib/steps.mjs'
-import { inEpic } from './epic-mode.mjs'
+import { inEpic, recorded } from './epic-mode.mjs'
 import { paceWarning } from './lib/pace-warning.mjs'
 import {
   limits, readMachineSection, readClonesRoot, machineOff, weightOf, runningAgents, writeLimitsFile, freeGb,
@@ -74,12 +74,14 @@ if (process.argv[1] && basename(process.argv[1]) === 'dispatch-hook.mjs') {
   try { input = JSON.parse(readFileSync(0, 'utf8')) } catch { process.exit(0) }
   try {
     if (input.tool_name !== 'Agent' || machineOff() || !inEpic(input.session_id)) process.exit(0)
-    const lim = limits({ config: readMachineSection(process.env, input.cwd) })
+    const own = recorded(input.session_id).config
+    const lim = limits({ config: readMachineSection(process.env, input.cwd, own) })
+    const clonesRoot = readClonesRoot(process.env, input.cwd, own)
     if (lim.disk_floor_note) console.error(`baton dispatch hook: ${lim.disk_floor_note}`)
-    try { writeLimitsFile({ ...lim, clones_root: readClonesRoot(process.env, input.cwd) }) } catch {}
+    try { writeLimitsFile({ ...lim, clones_root: clonesRoot }) } catch {}
     const sessionDir = input.transcript_path ? String(input.transcript_path).replace(/\.jsonl$/, '') : null
     const running = sessionDir ? runningAgents(sessionDir, { exceptToolUse: input.tool_use_id }) : []
-    const free = freeGb(readClonesRoot(process.env, input.cwd) || input.cwd || process.cwd())
+    const free = freeGb(clonesRoot || input.cwd || process.cwd())
     const result = verdict(input, { running, lim, free })
     if (result.block) { console.error(result.reason); process.exit(2) }
   } catch (e) {

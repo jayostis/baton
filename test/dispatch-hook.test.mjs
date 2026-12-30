@@ -4,13 +4,15 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { limits, runningAgents, freeGb, STALE_AGENT_MS } from '../scripts/lib/machine.mjs'
 import { verdict } from '../scripts/dispatch-hook.mjs'
+import { inTempSpace } from '../scripts/epic-mode.mjs'
+import { tmpdir } from 'node:os'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
 const GB = 2 ** 30
@@ -168,11 +170,11 @@ test('hook: writes the limits it resolved, from the project config, for heavy.sh
   s.run('builder: s1', { BATON_PROJECT_CONFIG: config, BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '' })
   const f = JSON.parse(readFileSync(s.machineFile, 'utf8'))
   assert.deepEqual([f.heavy_slots, f.heavy_agents, f.light_agents], [5, 7, 10])
-  const read = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '', BATON_LIGHT_AGENTS: '', BATON_PROJECT_CONFIG: '' } })
+  const read = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_HOME: s.base, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '', BATON_LIGHT_AGENTS: '', BATON_PROJECT_CONFIG: '' } })
   assert.match(read.stdout, /^5 7 10 \d+\s*$/)
-  const env = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '3', BATON_PROJECT_CONFIG: '' } })
+  const env = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_HOME: s.base, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '3', BATON_PROJECT_CONFIG: '' } })
   assert.match(env.stdout, /^3 /, 'BATON_HEAVY_SLOTS wins over the file')
-  const none = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_MACHINE_FILE: join(s.base, 'missing.json'), BATON_HEAVY_SLOTS: '', BATON_PROJECT_CONFIG: '' } })
+  const none = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_HOME: s.base, BATON_MACHINE_FILE: join(s.base, 'missing.json'), BATON_HEAVY_SLOTS: '', BATON_PROJECT_CONFIG: '' } })
   assert.match(none.stdout, /^\d+ \d+ 10 \d+\s*$/, 'no file: the machine defaults')
   assert.equal(existsSync(join(s.base, 'sess', 'baton-agents.json')), false, 'no state file of its own')
   assert.deepEqual(readdirSync(s.base).filter((n) => /lock|agents/.test(n)), [])
@@ -226,4 +228,98 @@ test('disk floor, as the hook runs: the config and BATON_DISK_FLOOR_GB set the f
   const real = freeGb(s.base)
   assert.ok(real > 0 && Number.isFinite(real), `a real reading: ${real}`)
   assert.equal(freeGb(join(s.base, 'not', 'there')), real, 'the nearest existing parent, same drive')
+})
+
+// ---- epic-mode.mjs: where the run folder may be
+
+const epicMode = (baton, args, env = {}) => spawnSync(process.execPath, [script('epic-mode.mjs'), ...args], {
+  encoding: 'utf8', cwd: baton,
+  env: { ...process.env, BATON_HOME: baton, CLAUDE_CODE_SESSION_ID: 's1', BATON_PROJECT_CONFIG: '', CLAUDE_PLUGIN_OPTION_PROJECT_CONFIG: '', ...env },
+})
+const configIn = (dir, text, name = 'project.md') => { const p = join(dir, name); writeFileSync(p, text); return p }
+
+test('inTempSpace: the OS temp folder and any folder named scratchpad, nothing that only looks like one', () => {
+  for (const p of [tmpdir(), join(tmpdir(), 'a', 'runs'), '/home/x/scratchpad/runs', '/srv/Scratchpad', 'C:\\Users\\x\\s\\scratchpad\\baton-runs']) assert.equal(inTempSpace(p), true, p)
+  process.env.BATON_TEST_TEMP = tmpdir()
+  for (const p of ['%BATON_TEST_TEMP%/runs', '$BATON_TEST_TEMP/runs', '${BATON_TEST_TEMP}']) assert.equal(inTempSpace(p), true, `a variable is read, not taken as a folder name: ${p}`)
+  delete process.env.BATON_TEST_TEMP
+  for (const p of [`${tmpdir()}-kept`, '/srv/scratchpads/runs', '/srv/my-scratchpad', '~/.baton/runs']) assert.equal(inTempSpace(p), false, p)
+})
+
+test('epic-mode on: refuses a run_folders inside temp space with exit 1, naming a durable place, and does not turn on', () => {
+  const baton = tempDir('em-')
+  for (const bad of [join(tmpdir(), 'runs'), '/home/x/scratchpad/baton-runs', '`/home/x/scratchpad/baton-runs`']) {
+    const r = epicMode(baton, ['on', configIn(baton, `# p\n\nrun_folders: ${bad}\n`)])
+    assert.equal(r.status, 1, `${bad}: ${r.stdout}${r.stderr}`)
+    assert.match(r.stderr, /run_folders .*temp/s)
+    assert.match(r.stderr, /~\/\.baton\/runs/)
+    assert.match(epicMode(baton, ['status']).stdout, /epic mode off/)
+  }
+  const named = epicMode(baton, ['on'], { BATON_PROJECT_CONFIG: configIn(baton, `run_folders: ${join(tmpdir(), 'runs')}\n`) })
+  assert.equal(named.status, 1, 'with no argument, the config the hooks would read')
+  for (const text of ['run_folders: ~/.baton/runs\n', '# nothing about run folders\n', 'run_folders:\n']) {
+    assert.equal(epicMode(baton, ['on', configIn(baton, text)]).status, 0, text)
+  }
+  assert.equal(epicMode(baton, ['on']).status, 0, 'no config at all')
+  assert.equal(epicMode(baton, ['on', join(baton, 'missing.md')]).status, 2, 'a named config that cannot be read')
+  assert.equal(epicMode(baton, ['off']).status, 0)
+})
+
+test('epic-mode on: a relative run_folders is read from the config\'s folder, not from the current one', () => {
+  const baton = tempDir('em-')
+  const repo = fileURLToPath(new URL('..', import.meta.url))
+  const config = configIn(baton, 'run_folders: runs\n')
+  const r = spawnSync(process.execPath, [script('epic-mode.mjs'), 'on', config], {
+    encoding: 'utf8', cwd: repo, env: { ...process.env, BATON_HOME: baton, CLAUDE_CODE_SESSION_ID: 's1' },
+  })
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /run_folders .*temp/s)
+})
+
+// ---- the epic's own config sets the limits, not the folder a call runs in
+
+test('the config epic-mode on was given sets the limits, for the hook and machine.mjs, from any folder', () => {
+  const s = session()
+  const epic = configIn(s.base, '## machine\nheavy_slots: 1\nheavy_agents: 1\n\n## clones\nroot: /srv/clones\n', 'epic.md')
+  const elsewhere = join(s.base, 'elsewhere')
+  mkdirSync(join(elsewhere, '.baton'), { recursive: true })
+  writeFileSync(join(elsewhere, '.baton', 'project.md'), '## machine\nheavy_slots: 4\nheavy_agents: 4\nlight_agents: 2\n')
+  const unset = { BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '', BATON_LIGHT_AGENTS: '' }
+  const hook = () => s.run('builder: w1 s02', unset, { cwd: elsewhere })
+  const slots = (env = {}) => spawnSync(process.execPath, [script('machine.mjs')], {
+    encoding: 'utf8', cwd: elsewhere,
+    env: { ...process.env, BATON_HOME: s.base, CLAUDE_CODE_SESSION_ID: 's1', BATON_MACHINE_FILE: s.machineFile, BATON_PROJECT_CONFIG: '', CLAUDE_PLUGIN_OPTION_PROJECT_CONFIG: '', ...unset, ...env },
+  }).stdout.split(' ').slice(0, 3).join(' ')
+  s.agent('a1', 'builder: w1 s01')
+  assert.equal(hook().status, 0, 'nothing recorded: the folder\'s config, cap four')
+  assert.equal(slots(), '4 4 2')
+  assert.equal(epicMode(s.base, ['on', epic]).status, 0)
+  assert.equal(slots(), '1 1 2', 'before any dispatch: the recorded config over the limits file, the folder for what it leaves out')
+  const refused = hook()
+  assert.equal(refused.status, 2, refused.stderr)
+  assert.match(refused.stderr, /cap is 1/)
+  const written = JSON.parse(readFileSync(s.machineFile, 'utf8'))
+  assert.deepEqual([written.heavy_slots, written.heavy_agents, written.light_agents, written.clones_root], [1, 1, 2, '/srv/clones'])
+  assert.equal(slots({ BATON_HEAVY_SLOTS: '3' }).split(' ')[0], '3', 'the environment still wins')
+  assert.equal(epicMode(s.base, ['on']).status, 0)
+  assert.equal(slots(), '1 1 2', 'on again, with no config to hand, keeps the one recorded')
+  writeFileSync(s.machineFile, '{}')
+  unlinkSync(epic)
+  assert.equal(slots(), '4 4 2', 'a recorded config that is gone falls back')
+})
+
+test('epic-mode on records the run folder it is given, the folder of a HANDOFF.md too, and refuses one in temp space', () => {
+  const baton = tempDir('em-')
+  const config = configIn(baton, 'run_folders: ~/.baton/runs\n')
+  const run = () => JSON.parse(readFileSync(join(baton, 'epic', 's1'), 'utf8')).run
+  assert.equal(epicMode(baton, ['on', config, '/srv/epics/e1']).status, 0)
+  assert.match(run(), /\/srv\/epics\/e1$/)
+  assert.equal(epicMode(baton, ['on', config]).status, 0)
+  assert.match(run(), /\/srv\/epics\/e1$/, 'on again without it keeps it')
+  assert.equal(epicMode(baton, ['on', config, '/srv/epics/e2/HANDOFF.md']).status, 0)
+  assert.match(run(), /\/srv\/epics\/e2$/)
+  const r = epicMode(baton, ['on', config, join(tmpdir(), 'runs', 'e3')])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /run folder .*temp.*~\/\.baton\/runs/s)
+  assert.match(run(), /\/srv\/epics\/e2$/, 'a refused call changes nothing')
 })

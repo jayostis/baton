@@ -29,10 +29,10 @@ body:
       label: Files
       description: By path and symbol, never by line number. Which repo each lives in, and every reader of what changes in any repo (saved output, tests that pin it, every consumer that carries a copy).
   - type: textarea
-    id: settled
+    id: decisions
     attributes:
-      label: Settled
-      description: The settlement and decision sections that bind this step, cited by heading, with the seam names it must use.
+      label: Prior decisions (open to challenge)
+      description: "The settlement and decision sections this step builds on, cited by heading, with the seam names it must use. A step that finds one wrong says so with the source's text and does not build around it; disliking one is no reason to stop."
   - type: textarea
     id: done
     attributes:

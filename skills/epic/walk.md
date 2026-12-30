@@ -5,7 +5,8 @@ walks of earlier epics found. Prompt lines: 1 the epic, 2 this file, 3 the input
 plugin root, 5 the project config. Read this, the input, the epic's issues (each "Done when"), and the `[walk]` and
 `[all]` lines of `references/lessons.md`.
 
-- Be alone on the machine: no other agent is running. The orchestrator guarantees it; if you see one, stop.
+- Be alone on the machine: no other agent is running. The orchestrator guarantees it; if you see one, stop. A walk may be
+  split in parts that run side by side when your prompt says so; only then is another walker no reason to stop.
 - Start from a clean checkout of each merged branch, built the way a user builds it. Not your worktree.
 - Use the build each repo is pinned to and the test data (accounts, sample people) that the prompt names; the
   orchestrator names both, so the walk does not spend its first minutes finding them.
