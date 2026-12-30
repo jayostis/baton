@@ -88,6 +88,7 @@ A clone meant to sit off its default branch is marked `git config baton.homeBran
 
 **Walk.** When the last PR is merged, the `walk` role, `walk.md`, drives what shipped from a numbered list
 (`--input`); a hook holds its handback until every item is reported. Its findings become issues; count them.
+Parts may run side by side, each prompt saying so.
 
 ## Sharpen as you go
 
