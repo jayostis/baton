@@ -13,6 +13,8 @@ import { loadRoles } from '../scripts/lib/roles.mjs'
 
 // heavy.sh and the hooks append events to the epic's log; these tests are not epics, and must not write to a real one.
 process.env.BATON_EVENTS = '0'
+// Nor may machine.mjs read the config a live epic session recorded.
+process.env.BATON_HOME = tempDir('machine-home-')
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
 const GB = 2 ** 30

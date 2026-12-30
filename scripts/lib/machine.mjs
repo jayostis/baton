@@ -56,16 +56,18 @@ export function projectConfigPath(env = process.env, cwd = process.cwd()) {
   return existsSync(local) ? local : null
 }
 
-export function readMachineSection(env = process.env, cwd = process.cwd()) {
-  const path = projectConfigPath(env, cwd)
-  try { return path ? machineSection(readFileSync(path, 'utf8')) : {} } catch { return {} }
+const readText = (path) => { try { return path ? readFileSync(path, 'utf8') : '' } catch { return '' } }
+
+// The `machine` section of the config the call would read, with the epic's recorded config (epic-mode.mjs on) over it.
+export function readMachineSection(env = process.env, cwd = process.cwd(), recorded = null) {
+  return { ...machineSection(readText(projectConfigPath(env, cwd))), ...machineSection(readText(recorded)) }
 }
 
 // The folder that holds the project's clones: the `clones` section's `root:`, saved in the limits file for scripts that run
 // where the config is not readable (the gate's clones report).
-export function readClonesRoot(env = process.env, cwd = process.cwd()) {
-  const path = projectConfigPath(env, cwd)
-  try { return (path && keyValueSection(readFileSync(path, 'utf8'), 'clones').root) || null } catch { return null }
+export function readClonesRoot(env = process.env, cwd = process.cwd(), recorded = null) {
+  const root = (path) => keyValueSection(readText(path), 'clones').root
+  return root(recorded) || root(projectConfigPath(env, cwd)) || null
 }
 
 const positive =(v) => (/^\d+$/.test(String(v ?? '')) && Number(v) > 0 ? Number(v) : null)

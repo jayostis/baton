@@ -131,7 +131,8 @@ A project's own file lives in that project, never here.
   signal before freeing the slot, reclaims a dead owner's slot, and sizes pytest-xdist's `-n auto` to its share of the
   cpus. It reads the slot count from `BATON_HEAVY_SLOTS`, else from `baton-machine.json` in the temp directory, which the
   dispatch hook refreshes from the project config (the plugin's options are not in the Bash tool's environment), else from
-  the machine; with none readable, one slot. `node scripts/machine.mjs` prints the limits. `BATON_MACHINE=0` turns the
+  the machine; with none readable, one slot. The config `epic-mode.mjs on` was given comes before both, so the folder a
+  call runs in does not change an epic's limits. `node scripts/machine.mjs` prints the limits. `BATON_MACHINE=0` turns the
   hook off and `heavy.sh` into a plain exec.
 - **The disk**: the same hook refuses any dispatch when the drive holding the clones root has less than `disk_floor_gb`
   free (the `machine` section, default 20; decimals are fine, `0` turns the floor off, a negative or non-number falls

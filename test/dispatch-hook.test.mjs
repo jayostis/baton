@@ -4,7 +4,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './lib/temp.mjs'
 import { spawnSync } from 'node:child_process'
@@ -170,11 +170,11 @@ test('hook: writes the limits it resolved, from the project config, for heavy.sh
   s.run('builder: s1', { BATON_PROJECT_CONFIG: config, BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '' })
   const f = JSON.parse(readFileSync(s.machineFile, 'utf8'))
   assert.deepEqual([f.heavy_slots, f.heavy_agents, f.light_agents], [5, 7, 10])
-  const read = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '', BATON_LIGHT_AGENTS: '', BATON_PROJECT_CONFIG: '' } })
+  const read = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_HOME: s.base, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '', BATON_LIGHT_AGENTS: '', BATON_PROJECT_CONFIG: '' } })
   assert.match(read.stdout, /^5 7 10 \d+\s*$/)
-  const env = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '3', BATON_PROJECT_CONFIG: '' } })
+  const env = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_HOME: s.base, BATON_MACHINE_FILE: s.machineFile, BATON_HEAVY_SLOTS: '3', BATON_PROJECT_CONFIG: '' } })
   assert.match(env.stdout, /^3 /, 'BATON_HEAVY_SLOTS wins over the file')
-  const none = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_MACHINE_FILE: join(s.base, 'missing.json'), BATON_HEAVY_SLOTS: '', BATON_PROJECT_CONFIG: '' } })
+  const none = spawnSync(process.execPath, [script('machine.mjs')], { encoding: 'utf8', cwd: s.base, env: { ...process.env, BATON_HOME: s.base, BATON_MACHINE_FILE: join(s.base, 'missing.json'), BATON_HEAVY_SLOTS: '', BATON_PROJECT_CONFIG: '' } })
   assert.match(none.stdout, /^\d+ \d+ 10 \d+\s*$/, 'no file: the machine defaults')
   assert.equal(existsSync(join(s.base, 'sess', 'baton-agents.json')), false, 'no state file of its own')
   assert.deepEqual(readdirSync(s.base).filter((n) => /lock|agents/.test(n)), [])
@@ -260,4 +260,36 @@ test('epic-mode on: refuses a run_folders inside temp space with exit 1, naming 
   assert.equal(epicMode(baton, ['on']).status, 0, 'no config at all')
   assert.equal(epicMode(baton, ['on', join(baton, 'missing.md')]).status, 2, 'a named config that cannot be read')
   assert.equal(epicMode(baton, ['off']).status, 0)
+})
+
+// ---- the epic's own config sets the limits, not the folder a call runs in
+
+test('the config epic-mode on was given sets the limits, for the hook and machine.mjs, from any folder', () => {
+  const s = session()
+  const epic = configIn(s.base, '## machine\nheavy_slots: 1\nheavy_agents: 1\n\n## clones\nroot: /srv/clones\n', 'epic.md')
+  const elsewhere = join(s.base, 'elsewhere')
+  mkdirSync(join(elsewhere, '.baton'), { recursive: true })
+  writeFileSync(join(elsewhere, '.baton', 'project.md'), '## machine\nheavy_slots: 4\nheavy_agents: 4\nlight_agents: 2\n')
+  const unset = { BATON_HEAVY_SLOTS: '', BATON_HEAVY_AGENTS: '', BATON_LIGHT_AGENTS: '' }
+  const hook = () => s.run('builder: w1 s02', unset, { cwd: elsewhere })
+  const slots = (env = {}) => spawnSync(process.execPath, [script('machine.mjs')], {
+    encoding: 'utf8', cwd: elsewhere,
+    env: { ...process.env, BATON_HOME: s.base, CLAUDE_CODE_SESSION_ID: 's1', BATON_MACHINE_FILE: s.machineFile, BATON_PROJECT_CONFIG: '', CLAUDE_PLUGIN_OPTION_PROJECT_CONFIG: '', ...unset, ...env },
+  }).stdout.split(' ').slice(0, 3).join(' ')
+  s.agent('a1', 'builder: w1 s01')
+  assert.equal(hook().status, 0, 'nothing recorded: the folder\'s config, cap four')
+  assert.equal(slots(), '4 4 2')
+  assert.equal(epicMode(s.base, ['on', epic]).status, 0)
+  assert.equal(slots(), '1 1 2', 'before any dispatch: the recorded config over the limits file, the folder for what it leaves out')
+  const refused = hook()
+  assert.equal(refused.status, 2, refused.stderr)
+  assert.match(refused.stderr, /cap is 1/)
+  const written = JSON.parse(readFileSync(s.machineFile, 'utf8'))
+  assert.deepEqual([written.heavy_slots, written.heavy_agents, written.light_agents, written.clones_root], [1, 1, 2, '/srv/clones'])
+  assert.equal(slots({ BATON_HEAVY_SLOTS: '3' }).split(' ')[0], '3', 'the environment still wins')
+  assert.equal(epicMode(s.base, ['on']).status, 0)
+  assert.equal(slots(), '1 1 2', 'on again, with no config to hand, keeps the one recorded')
+  writeFileSync(s.machineFile, '{}')
+  unlinkSync(epic)
+  assert.equal(slots(), '4 4 2', 'a recorded config that is gone falls back')
 })

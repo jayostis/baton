@@ -6,7 +6,8 @@
 // The marker is one file per session, <BATON home>/epic/<session id>, keyed by CLAUDE_CODE_SESSION_ID, which the
 // hooks receive as session_id. BATON_EPIC=1 in the environment does the same for a session that cannot write the file.
 // `on` reads the config (the one named, else the one the hooks would read) and refuses, exit 1, when its `run_folders`
-// is inside a session's temp space.
+// is inside a session's temp space. It records that config's absolute path in the marker: the dispatch hook and
+// machine.mjs read it first, so the folder a call runs in does not change the epic's limits.
 
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync } from 'node:fs'
 import { join, basename, dirname, resolve } from 'node:path'
@@ -36,6 +37,11 @@ export function inTempSpace(path) {
   return p.toLowerCase().includes('/scratchpad/') || [tmpdir(), '/tmp'].some((t) => p.startsWith(fold(t)))
 }
 
+// What `on` recorded for the session, `{config}`; {} with no marker, or an empty one.
+export function recorded(sessionId) {
+  try { return sessionId ? JSON.parse(readFileSync(markerPath(sessionId), 'utf8')) ?? {} : {} } catch { return {} }
+}
+
 export function inEpic(sessionId, env = process.env) {
   return env.BATON_EPIC === '1' || Boolean(sessionId && existsSync(markerPath(sessionId)))
 }
@@ -60,7 +66,9 @@ if (process.argv[1] && basename(process.argv[1]) === 'epic-mode.mjs') {
       process.exit(1)
     }
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, '')
+    const now = recorded(id)
+    if (text) now.config = canonical(config)
+    writeFileSync(path, JSON.stringify(now))
   } else if (verb === 'off') rmSync(path, { force: true })
   console.log(`epic mode ${existsSync(path) ? 'on' : 'off'} for session ${id}`)
 }
