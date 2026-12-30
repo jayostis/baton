@@ -14,7 +14,8 @@ your impression of the spend.
 1. **Project config.** Read once: `${user_config.project_config}`, else `.baton/project.md` in the repo you are in.
    Without one, ask for it and stop.
 2. **Run folder** `<epic>/`: a name with no slash means `<run_folders>/<name>` from the config; a path is used as
-   given. Without `run_folders`, ask. Working state only: `HANDOFF.md` (template
+   given. Without `run_folders`, ask. A run folder is never inside a session's temp space (the OS temp folder or a
+   `scratchpad`): `epic-mode.mjs on` refuses such a `run_folders`; `~/.baton/runs` is durable. Working state only: `HANDOFF.md` (template
    `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`), `run.md`, `waves.json`, `steps/`, `notes/<step>.md`. `resume` reads
    `HANDOFF.md` and continues; GitHub is the record, this machine a cache.
 
@@ -22,7 +23,7 @@ your impression of the spend.
 
 3. **Roles.** `${CLAUDE_PLUGIN_ROOT}/references/roles.json` is the table: role, model, effort, token target, brief.
    Briefs are in `${CLAUDE_PLUGIN_ROOT}/skills/epic/`.
-4. **Epic mode.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/epic-mode.mjs on` marks this session as an epic, which turns on the hooks:
+4. **Epic mode.** `node ${CLAUDE_PLUGIN_ROOT}/scripts/epic-mode.mjs on <config>` marks this session as an epic, which turns on the hooks:
    model, dispatch, shell guard, walk check; `off` when the retro is done.
 5. **Lessons.** `${CLAUDE_PLUGIN_ROOT}/references/lessons.md`, tagged by role. Read the `[orchestrator]` and `[all]`
    lines now; each brief names the tag its agent reads.
@@ -46,10 +47,9 @@ is the recommended way to run a local suite, in the Bash tool with `timeout: 600
 (`{"w1": {"from": "<ISO now>", "budgetUnits": N}}`) and close it with `"to"` when its last PR merges. `budgetUnits` is cost
 units: the sum of the wave's agents' role targets at first, then from the ledger.
 
-**Sharpen first** (`references/pace.md`). The pilot also measures the loop: after its handback, a review of
-`ledger.mjs <session-dir> --time` names what will repeat N times and its cost each time; the tools that cut it come
-from that. Wave 0 builds what every step will run and tries it on the pilot before wave 1. One agent whose
-description key is `sharpen:` runs past the caps. At each wave boundary the top sink of `--time` gets one fix first.
+**Sharpen first** (`references/pace.md`): the pilot measures the loop, wave 0 builds what every step will run, and at
+each wave boundary the top sink of `ledger.mjs <session-dir> --time` gets one fix first, by a `sharpen:` agent that runs
+past the caps.
 
 **Dispatch.** Every general-purpose `Agent` call takes its prompt from
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs <role> "<step key>" "<subject>" [--input <file>] [--slot <n>]`, which prints the

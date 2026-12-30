@@ -11,6 +11,8 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { limits, runningAgents, freeGb, STALE_AGENT_MS } from '../scripts/lib/machine.mjs'
 import { verdict } from '../scripts/dispatch-hook.mjs'
+import { inTempSpace } from '../scripts/epic-mode.mjs'
+import { tmpdir } from 'node:os'
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url)).replace(/\\/g, '/')
 const GB = 2 ** 30
@@ -226,4 +228,36 @@ test('disk floor, as the hook runs: the config and BATON_DISK_FLOOR_GB set the f
   const real = freeGb(s.base)
   assert.ok(real > 0 && Number.isFinite(real), `a real reading: ${real}`)
   assert.equal(freeGb(join(s.base, 'not', 'there')), real, 'the nearest existing parent, same drive')
+})
+
+// ---- epic-mode.mjs: where the run folder may be
+
+const epicMode = (baton, args, env = {}) => spawnSync(process.execPath, [script('epic-mode.mjs'), ...args], {
+  encoding: 'utf8', cwd: baton,
+  env: { ...process.env, BATON_HOME: baton, CLAUDE_CODE_SESSION_ID: 's1', BATON_PROJECT_CONFIG: '', CLAUDE_PLUGIN_OPTION_PROJECT_CONFIG: '', ...env },
+})
+const configIn = (dir, text, name = 'project.md') => { const p = join(dir, name); writeFileSync(p, text); return p }
+
+test('inTempSpace: the OS temp folder and any folder named scratchpad, nothing that only looks like one', () => {
+  for (const p of [tmpdir(), join(tmpdir(), 'a', 'runs'), '/home/x/scratchpad/runs', '/srv/Scratchpad', 'C:\\Users\\x\\s\\scratchpad\\baton-runs']) assert.equal(inTempSpace(p), true, p)
+  for (const p of [`${tmpdir()}-kept`, '/srv/scratchpads/runs', '/srv/my-scratchpad', '~/.baton/runs']) assert.equal(inTempSpace(p), false, p)
+})
+
+test('epic-mode on: refuses a run_folders inside temp space with exit 1, naming a durable place, and does not turn on', () => {
+  const baton = tempDir('em-')
+  for (const bad of [join(tmpdir(), 'runs'), '/home/x/scratchpad/baton-runs', '`/home/x/scratchpad/baton-runs`']) {
+    const r = epicMode(baton, ['on', configIn(baton, `# p\n\nrun_folders: ${bad}\n`)])
+    assert.equal(r.status, 1, `${bad}: ${r.stdout}${r.stderr}`)
+    assert.match(r.stderr, /run_folders .*temp/s)
+    assert.match(r.stderr, /~\/\.baton\/runs/)
+    assert.match(epicMode(baton, ['status']).stdout, /epic mode off/)
+  }
+  const named = epicMode(baton, ['on'], { BATON_PROJECT_CONFIG: configIn(baton, `run_folders: ${join(tmpdir(), 'runs')}\n`) })
+  assert.equal(named.status, 1, 'with no argument, the config the hooks would read')
+  for (const text of ['run_folders: ~/.baton/runs\n', '# nothing about run folders\n', 'run_folders:\n']) {
+    assert.equal(epicMode(baton, ['on', configIn(baton, text)]).status, 0, text)
+  }
+  assert.equal(epicMode(baton, ['on']).status, 0, 'no config at all')
+  assert.equal(epicMode(baton, ['on', join(baton, 'missing.md')]).status, 2, 'a named config that cannot be read')
+  assert.equal(epicMode(baton, ['off']).status, 0)
 })

@@ -27,6 +27,13 @@ export function keyValueSection(text, name) {
 
 export const machineSection = (text) => keyValueSection(text, 'machine')
 
+// A `key: value` line anywhere in a project config (`run_folders: ~/.baton/runs`), bulleted or in backticks or not; null
+// when no line gives it a value.
+export function configValue(text, key) {
+  const m = new RegExp(`^[ \\t]*(?:[-*][ \\t]*)?\`?${key}\`?[ \\t]*:[ \\t]*(.*?)[ \\t\\r]*$`, 'm').exec(String(text))
+  return m?.[1].replace(/^`+|`+$/g, '') || null
+}
+
 // The first command of a project config section (`## worktree`, `## review_worktree`): an indented line or a fenced one.
 export function sectionCommand(text, name) {
   let inside = false
