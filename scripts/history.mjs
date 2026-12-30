@@ -4,7 +4,7 @@
 //
 //   node history.mjs --spec <epics.json> [--projects <dir>] [--out <file.csv>] [--append]
 //
-// <epics.json> is a list of {"epic": "epic-343", "from": "2026-10-16", "to": "2026-10-17", "match": "epic-343",
+// <epics.json> is a list of {"epic": "epic-12", "from": "2026-10-16", "to": "2026-10-17", "match": "epic-12",
 // "mergedPRs": 8, "walkDefects": null}. A session belongs to the epic whose `match` pattern (a regular expression)
 // occurs most often in the session's own transcript; ties and sessions that name no epic are left out. A session's
 // agents go with it. Only turns inside [from, to + 1 day) count, so a session that ran across several epics is cut at the dates. Units, agents and wall clock are measured; mergedPRs

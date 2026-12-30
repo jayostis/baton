@@ -462,7 +462,7 @@ test('dispatch.mjs warns when a findings file\'s Test: commands name no formatte
   for (const only of ['Test: node --test a.test.js', 'Targeted tests: pytest -n 2 tests/test_a.py', 'Test: cargo test -p x && npx tsc -b', 'Test: node --test test/format.test.mjs test/lint.test.mjs']) {
     assert.match(warned(only)[0] ?? '', /names only tests/, only)
   }
-  for (const full of ['Test: cargo fmt --check && cargo clippy && cargo test', 'Test: npm test && npm run lint', 'Test: ruff check . && pytest tests/a.py', 'Test: node --test a.test.js\nTest: npx prettier --check src', 'Test: npm run test:a && npm run format:check', 'Test: sh adapter.sh check']) {
+  for (const full of ['Test: cargo fmt --check && cargo clippy && cargo test', 'Test: npm test && npm run lint', 'Test: ruff check . && pytest tests/a.py', 'Test: node --test a.test.js\nTest: npx prettier --check src', 'Test: npm run test:a && npm run format:check', 'Test: sh verify.sh check']) {
     assert.deepEqual(warned(full), [], full)
   }
 })
