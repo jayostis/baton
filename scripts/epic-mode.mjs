@@ -18,10 +18,12 @@ import { projectConfigPath, configValue } from './lib/machine.mjs'
 
 export const markerPath = (sessionId, home = batonHome()) => join(home, 'epic', String(sessionId).replace(/[^A-Za-z0-9._-]/g, '_'))
 
-// A path as it would be written on disk: `~` and Git Bash's `/c/` spelled out, links and short names followed as far as
-// the path exists, forward slashes.
+// A path as it would be written on disk: `~`, a variable (`%TEMP%`, `$TMPDIR`) and Git Bash's `/c/` spelled out, links
+// and short names followed as far as the path exists, forward slashes.
 export function canonical(path) {
-  let p = String(path).replace(/^~(?=$|[\\/])/, () => homedir())
+  let p = String(path)
+    .replace(/%(\w+)%|\$\{(\w+)\}|\$(\w+)/g, (all, a, b, c) => process.env[a ?? b ?? c] ?? all)
+    .replace(/^~(?=$|[\\/])/, () => homedir())
   if (process.platform === 'win32') p = p.replace(/^\/([a-z])(?=\/|$)/i, '$1:')
   let head = resolve(p)
   const tail = []
@@ -63,7 +65,7 @@ if (process.argv[1] && basename(process.argv[1]) === 'epic-mode.mjs') {
     }
     const run = runNamed && canonical(runNamed).replace(/\/HANDOFF\.md$/i, '')
     const runs = configValue(text, 'run_folders')
-    for (const [what, folder] of [[runs && `run_folders (${runs}, in ${resolve(config)})`, runs], [`the run folder (${run})`, run]]) {
+    for (const [what, folder] of [[runs && `run_folders (${runs}, in ${canonical(config)})`, runs], [`the run folder (${run})`, run]]) {
       if (!folder || !inTempSpace(folder)) continue
       console.error(`epic-mode: ${what} is inside a session's temp space: a new session will not find it and a cleanup can delete it. Name a durable folder, such as ~/.baton/runs, then run this again.`)
       process.exit(1)

@@ -240,6 +240,9 @@ const configIn = (dir, text, name = 'project.md') => { const p = join(dir, name)
 
 test('inTempSpace: the OS temp folder and any folder named scratchpad, nothing that only looks like one', () => {
   for (const p of [tmpdir(), join(tmpdir(), 'a', 'runs'), '/home/x/scratchpad/runs', '/srv/Scratchpad', 'C:\\Users\\x\\s\\scratchpad\\baton-runs']) assert.equal(inTempSpace(p), true, p)
+  process.env.BATON_TEST_TEMP = tmpdir()
+  for (const p of ['%BATON_TEST_TEMP%/runs', '$BATON_TEST_TEMP/runs', '${BATON_TEST_TEMP}']) assert.equal(inTempSpace(p), true, `a variable is read, not taken as a folder name: ${p}`)
+  delete process.env.BATON_TEST_TEMP
   for (const p of [`${tmpdir()}-kept`, '/srv/scratchpads/runs', '/srv/my-scratchpad', '~/.baton/runs']) assert.equal(inTempSpace(p), false, p)
 })
 
