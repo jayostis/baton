@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { tempDir } from './lib/temp.mjs'
 import { fileURLToPath } from 'node:url'
 import { summarize, isFinished } from '../scripts/lib/transcript.mjs'
@@ -319,4 +319,29 @@ test('summarize stops after maxTurns turns', () => {
   const s = summarize(path, { maxTurns: 2 })
   assert.equal(s.turns, 2)
   assert.equal(s.lastContext, 20)
+})
+
+test('--self prints the resume line with HANDOFF.md\'s full path on a yes, and whenever HANDOFF.md exists', () => {
+  const self = (context, handoff) => {
+    const { dir, project } = session([])
+    writeFileSync(join(project, 'sess.jsonl'), turn('m1', context, 'claude-opus-5-5') + '\n')
+    const waves = join(project, 'waves.json')
+    writeFileSync(waves, JSON.stringify({ w1: { from: '2026-10-30T00:00:00Z' } }))
+    if (handoff) writeFileSync(join(project, 'HANDOFF.md'), '# x\n')
+    const out = []
+    const log = console.log
+    console.log = (l) => out.push(l)
+    try { assert.equal(ledgerMain([dir, '--self', '--waves', relative(process.cwd(), waves)]), 0) } finally { console.log = log }
+    return { text: out.join('\n'), path: join(project, 'HANDOFF.md').replace(/\\/g, '/') }
+  }
+  const line = (r) => r.text.split('\n').filter((l) => l.startsWith('/baton:epic resume '))
+  const yes = self(1_000_000, false)
+  assert.match(yes.text, /handed_off=yes/)
+  assert.deepEqual(line(yes), [`/baton:epic resume ${yes.path}`], 'a relative --waves still gives the full path')
+  assert.match(yes.text, /HANDOFF\.md is not written yet/)
+  const written = self(1_000_000, true)
+  assert.deepEqual(line(written), [`/baton:epic resume ${written.path}`])
+  assert.doesNotMatch(written.text, /not written yet/)
+  assert.equal(line(self(1000, true)).length, 1, 'a no, with a HANDOFF.md there')
+  assert.deepEqual(line(self(1000, false)), [], 'a no, and nothing to resume')
 })

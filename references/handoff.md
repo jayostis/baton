@@ -1,7 +1,8 @@
 # HANDOFF.md template
 
 Copy to `<epic>/HANDOFF.md`. At most 120 lines. A fresh orchestrator session reads only this, the project config
-and `run.md`, so write what it cannot get from GitHub.
+and `run.md`, so write what it cannot get from GitHub. Once it is written, give the maintainer the line
+`ledger.mjs --self` prints: `/baton:epic resume <absolute path of HANDOFF.md>`.
 
 ```
 # <epic> handoff, <date and time>

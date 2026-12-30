@@ -1,7 +1,7 @@
 ---
 name: epic
 description: Run an epic as its orchestrator — plan, one critical read, waves of agents dispatched by a role table, a cost ledger at every handback, merge through the gate, status to the maintainer, handoff to a fresh session at your own context ceiling, then a retro that proposes changes to baton as one PR. Use when the maintainer names an epic, a folder of step issues, or says to run the plan.
-argument-hint: "<epic> | resume <epic> | retro <epic>"
+argument-hint: "<epic> | resume <path> | retro <epic>"
 ---
 
 # /baton:epic
@@ -16,8 +16,8 @@ your impression of the spend.
 2. **Run folder** `<epic>/`: a name with no slash means `<run_folders>/<name>` from the config; a path is used as
    given. Without `run_folders`, ask. A run folder is never inside a session's temp space (the OS temp folder or a
    `scratchpad`): `epic-mode.mjs on` refuses such a `run_folders`; `~/.baton/runs` is durable. Working state only: `HANDOFF.md` (template
-   `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`), `run.md`, `waves.json`, `steps/`, `notes/<step>.md`. `resume` reads
-   `HANDOFF.md` and continues; GitHub is the record, this machine a cache.
+   `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`), `run.md`, `waves.json`, `steps/`, `notes/<step>.md`. `resume` takes
+   the folder or its `HANDOFF.md`, reads that and continues; GitHub is the record, this machine a cache.
 
    Anything lasting (design, research, results, decisions, reports) goes on GitHub the same turn. Delete the run folder when the epic closes; a paused epic keeps it.
 
@@ -110,7 +110,7 @@ standing rulings issue, with your lean, batched. Do not wait on an answer you ca
 ## Your own context
 
 You are the most expensive agent: every turn re-reads your whole context. At each wave boundary, and only there, run `ledger.mjs --self --waves <epic>/waves.json`. It prints your last context and whether a fresh session would save at least `handoff.minimumUnitsSaved`. On yes: stop dispatching, write `HANDOFF.md`, push what is unpushed, and
-tell the maintainer to start a fresh session with `/baton:epic resume <epic>`. On no, carry on. Either way, paste the
+give the maintainer the `/baton:epic resume <absolute path>` line it prints, for a fresh session. On no, carry on. Either way, paste the
 `handoff-decision` line it prints into `run.md`. Never judge your context from memory or a compaction summary.
 
 ## Retro
