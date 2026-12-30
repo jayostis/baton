@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Marks the current session as running an epic, which is what turns the model rule on.
 //
-//   node epic-mode.mjs on [<project config>] | off | status
+//   node epic-mode.mjs on [<project config> [<run folder>]] | off | status
 //
 // The marker is one file per session, <BATON home>/epic/<session id>, keyed by CLAUDE_CODE_SESSION_ID, which the
 // hooks receive as session_id. BATON_EPIC=1 in the environment does the same for a session that cannot write the file.
-// `on` reads the config (the one named, else the one the hooks would read) and refuses, exit 1, when its `run_folders`
-// is inside a session's temp space. It records that config's absolute path in the marker: the dispatch hook and
-// machine.mjs read it first, so the folder a call runs in does not change the epic's limits.
+// `on` reads the config (the one named, else the one the hooks would read) and refuses, exit 1, when its `run_folders`,
+// or the run folder given, is inside a session's temp space. It records both absolute paths in the marker: the dispatch
+// hook and machine.mjs read that config first, so the folder a call runs in does not change the epic's limits, and
+// dispatch.mjs gives each agent its scratch folder under that run folder.
 
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync } from 'node:fs'
 import { join, basename, dirname, resolve } from 'node:path'
@@ -37,9 +38,9 @@ export function inTempSpace(path) {
   return p.toLowerCase().includes('/scratchpad/') || [tmpdir(), '/tmp'].some((t) => p.startsWith(fold(t)))
 }
 
-// What `on` recorded for the session, `{config}`; {} with no marker, or an empty one.
-export function recorded(sessionId) {
-  try { return sessionId ? JSON.parse(readFileSync(markerPath(sessionId), 'utf8')) ?? {} : {} } catch { return {} }
+// What `on` recorded for the session, `{config, run}`; {} with no marker, or an empty one.
+export function recorded(sessionId, home = batonHome()) {
+  try { return sessionId ? JSON.parse(readFileSync(markerPath(sessionId, home), 'utf8')) ?? {} : {} } catch { return {} }
 }
 
 export function inEpic(sessionId, env = process.env) {
@@ -47,10 +48,10 @@ export function inEpic(sessionId, env = process.env) {
 }
 
 if (process.argv[1] && basename(process.argv[1]) === 'epic-mode.mjs') {
-  const [verb, named] = process.argv.slice(2)
+  const [verb, named, runNamed] = process.argv.slice(2)
   const id = process.env.CLAUDE_CODE_SESSION_ID
   if (!['on', 'off', 'status'].includes(verb) || !id) {
-    console.error(!id ? 'epic-mode: CLAUDE_CODE_SESSION_ID is not set; export BATON_EPIC=1 instead' : 'usage: epic-mode.mjs on [<project config>]|off|status')
+    console.error(!id ? 'epic-mode: CLAUDE_CODE_SESSION_ID is not set; export BATON_EPIC=1 instead' : 'usage: epic-mode.mjs on [<project config> [<run folder>]]|off|status')
     process.exit(2)
   }
   const path = markerPath(id)
@@ -60,14 +61,17 @@ if (process.argv[1] && basename(process.argv[1]) === 'epic-mode.mjs') {
     try { if (config) text = readFileSync(config, 'utf8') } catch (e) {
       if (named) { console.error(`epic-mode: cannot read the project config ${named}: ${e.code ?? e.message}`); process.exit(2) }
     }
+    const run = runNamed && canonical(runNamed).replace(/\/HANDOFF\.md$/i, '')
     const runs = configValue(text, 'run_folders')
-    if (runs && inTempSpace(runs)) {
-      console.error(`epic-mode: run_folders (${runs}, in ${resolve(config)}) is inside a session's temp space: a new session will not find it and a cleanup can delete it. Name a durable folder, such as ~/.baton/runs, then run this again.`)
+    for (const [what, folder] of [[runs && `run_folders (${runs}, in ${resolve(config)})`, runs], [`the run folder (${run})`, run]]) {
+      if (!folder || !inTempSpace(folder)) continue
+      console.error(`epic-mode: ${what} is inside a session's temp space: a new session will not find it and a cleanup can delete it. Name a durable folder, such as ~/.baton/runs, then run this again.`)
       process.exit(1)
     }
     mkdirSync(dirname(path), { recursive: true })
     const now = recorded(id)
     if (text) now.config = canonical(config)
+    if (run) now.run = run
     writeFileSync(path, JSON.stringify(now))
   } else if (verb === 'off') rmSync(path, { force: true })
   console.log(`epic mode ${existsSync(path) ? 'on' : 'off'} for session ${id}`)

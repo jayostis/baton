@@ -12,17 +12,19 @@
 // cold-read). A cold-read prompt leaves lines 4 and 5 blank: the reader opens nothing but the page. A review role gets one
 // more line, `review_worktree:`, copied from the project config's `## review_worktree` entry (its first indented command),
 // with `--slot <n>` where the config has `[--slot <n>]`; the repo and ref placeholders it names are the orchestrator's to
-// fill. A fix role's reason is the `Reason: <word>` line its findings file opens with. The step key is the wave and the
+// fill. Every agent but a cold reader also gets `scratch:`, a folder of its own, <run folder>/out/<step>/<role>/ (the run
+// folder epic-mode.mjs on recorded, else the one the input file is in), and `handback:`, the block's file. A fix role's reason is the `Reason: <word>` line its findings file opens with. The step key is the wave and the
 // step, quoted: "w3 s07b" or "w0 #641". An input that fails its role's check (inputProblem) is refused, exit 2; a page
 // step's approved text is printed on an `approved:` line after the five.
 
 import { readFileSync, existsSync } from 'node:fs'
-import { basename, resolve } from 'node:path'
+import { basename, resolve, join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadRoles } from './lib/roles.mjs'
 import { projectConfigPath, sectionCommand } from './lib/machine.mjs'
 import { stepOf, reasonFromFindings } from './lib/steps.mjs'
 import { walkItems } from './walk-check.mjs'
+import { recorded } from './epic-mode.mjs'
 
 export const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '')
 const slash = (p) => resolve(p).replace(/\\/g, '/')
@@ -34,6 +36,15 @@ export function reviewCall(configText, slot) {
   const code = sectionCommand(configText, 'review_worktree')
   if (!code || slot === undefined) return code
   return code.replace(/\[--slot <n>\]/, `--slot ${slot}`).replace(/--slot <n>/, `--slot ${slot}`)
+}
+
+// The run folder an input file is in: its nearest folder that holds waves.json, run.md or HANDOFF.md.
+function runFolderOf(input) {
+  if (!input || /^https?:\/\//.test(input) || !existsSync(input)) return null
+  for (let dir = dirname(resolve(input)); dir !== dirname(dir); dir = dirname(dir)) {
+    if (['waves.json', 'run.md', 'HANDOFF.md'].some((f) => existsSync(join(dir, f)))) return dir.replace(/\\/g, '/')
+  }
+  return null
 }
 
 const MAX_FINDINGS = 10
@@ -86,6 +97,12 @@ export function dispatch({ role, step, subject, input, slot, brief, approved }, 
     review = reviewCall(readFileSync(config, 'utf8'), slot)
     if (!review) notes.push('the project config has no `## review_worktree` command')
   }
+  let scratch = null
+  if (!cold) {
+    const run = recorded(env.CLAUDE_CODE_SESSION_ID, env.BATON_HOME || undefined).run || runFolderOf(input)
+    if (run) scratch = `${run}/out/${stepOf(step).replace(/#/g, '').replace(/ /g, '-')}/${role}/`
+    else notes.push('no run folder for a scratch folder: give it to epic-mode.mjs on, or pass an --input file inside it')
+  }
   return {
     description: `${role}: ${stepOf(step)} ${reason}${short}`,
     model: entry?.model ?? null,
@@ -93,6 +110,8 @@ export function dispatch({ role, step, subject, input, slot, brief, approved }, 
     lines,
     review,
     approved: approved && existsSync(approved) ? slash(approved) : null,
+    scratch,
+    handback: cold ? null : `${PLUGIN_ROOT}/references/handback.md`,
     notes,
   }
 }
@@ -101,6 +120,8 @@ export function render(d) {
   const out = [`description: ${d.description}`]
   if (d.model) out.push(`model: ${d.model}`, `effort: ${d.effort}`)
   out.push('---', ...d.lines.map((l, i) => `${i + 1}. ${l}`.trimEnd()))
+  if (d.scratch) out.push(`scratch: ${d.scratch} (your only place for scratch files)`)
+  if (d.handback) out.push(`handback: ${d.handback}`)
   if (d.review) out.push(`review_worktree: ${d.review}`)
   if (d.approved) out.push(`approved: ${d.approved}`)
   return out.join('\n')

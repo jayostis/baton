@@ -293,3 +293,19 @@ test('the config epic-mode on was given sets the limits, for the hook and machin
   unlinkSync(epic)
   assert.equal(slots(), '4 4 2', 'a recorded config that is gone falls back')
 })
+
+test('epic-mode on records the run folder it is given, the folder of a HANDOFF.md too, and refuses one in temp space', () => {
+  const baton = tempDir('em-')
+  const config = configIn(baton, 'run_folders: ~/.baton/runs\n')
+  const run = () => JSON.parse(readFileSync(join(baton, 'epic', 's1'), 'utf8')).run
+  assert.equal(epicMode(baton, ['on', config, '/srv/epics/e1']).status, 0)
+  assert.match(run(), /\/srv\/epics\/e1$/)
+  assert.equal(epicMode(baton, ['on', config]).status, 0)
+  assert.match(run(), /\/srv\/epics\/e1$/, 'on again without it keeps it')
+  assert.equal(epicMode(baton, ['on', config, '/srv/epics/e2/HANDOFF.md']).status, 0)
+  assert.match(run(), /\/srv\/epics\/e2$/)
+  const r = epicMode(baton, ['on', config, join(tmpdir(), 'runs', 'e3')])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /run folder .*temp.*~\/\.baton\/runs/s)
+  assert.match(run(), /\/srv\/epics\/e2$/, 'a refused call changes nothing')
+})

@@ -416,3 +416,33 @@ test('the time split\'s heavy list is extended from the project config\'s heavy_
   assert.equal(extraHeavy(''), null)
   assert.equal(extraHeavy('(unclosed'), null)
 })
+
+test('dispatch.mjs gives each agent its own scratch folder in the run folder, and the handback block by its full path', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url)).replace(/\\/g, '/').replace(/\/$/, '')
+  const run = tempDir('run-').replace(/\\/g, '/')
+  mkdirSync(join(run, 'steps'))
+  writeFileSync(join(run, 'waves.json'), '{}')
+  const input = join(run, 'steps', 's07b.md')
+  writeFileSync(input, '# step\n')
+  const env = { BATON_PROJECT_CONFIG: config(), BATON_HOME: tempDir('home-') }
+  const b = dispatch({ role: 'builder', step: 'w3 s07b', subject: 'x', input }, { env })
+  assert.equal(b.scratch, `${run}/out/w3-s07b/builder/`, 'found from the input file')
+  assert.equal(b.handback, `${root}/references/handback.md`)
+  const out = render(b).split('\n')
+  assert.ok(out.includes(`scratch: ${run}/out/w3-s07b/builder/ (your only place for scratch files)`), render(b))
+  assert.ok(out.includes(`handback: ${root}/references/handback.md`))
+  assert.equal(b.lines.length, 5, 'the five numbered lines stay as they are')
+  assert.equal(dispatch({ role: 'review-small', step: 'w0 #641', subject: 'x', input }, { env }).scratch, `${run}/out/w0-641/review-small/`)
+
+  const recordedRun = '/srv/epics/e1'
+  mkdirSync(join(env.BATON_HOME, 'epic'))
+  writeFileSync(join(env.BATON_HOME, 'epic', 's9'), JSON.stringify({ run: recordedRun }))
+  const r = dispatch({ role: 'builder', step: 'w1 s01', subject: 'x', input: 'https://github.com/o/r/issues/1' }, { env: { ...env, CLAUDE_CODE_SESSION_ID: 's9' } })
+  assert.equal(r.scratch, `${recordedRun}/out/w1-s01/builder/`, 'the run folder epic-mode.mjs on recorded, with no input file')
+
+  const none = dispatch({ role: 'builder', step: 'w1 s01', subject: 'x' }, { env })
+  assert.equal(none.scratch, null)
+  assert.ok(none.notes.some((n) => /no run folder/.test(n)), none.notes.join())
+  const cold = dispatch({ role: 'cold-read', step: 'w2 s06a', subject: 'the page', brief: '/n/cold.md', input }, { env })
+  assert.deepEqual([cold.scratch, cold.handback], [null, null], 'a cold reader opens nothing but the page')
+})

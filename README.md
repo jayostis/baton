@@ -166,7 +166,9 @@ A project's own file lives in that project, never here.
   went and the top three sinks. It is beside `--pace`, not in it. A fix agent's description carries its round's reason
   (`fix: w3 s07b words`: words, test, review, ci-red, flake, conflict, other), which `--pace` counts and flags when seen
   twice. `scripts/dispatch.mjs <role> "<step key>" "<subject>"` prints the description, model, effort and the prompt's five
-  lines, with a reviewer's `review_worktree` call and slot from the project config. One agent whose description key is
+  lines, each agent's own scratch folder (`<run folder>/out/<step>/<role>/`, the run folder being the one `epic-mode.mjs
+  on <config> <run folder>` recorded, else the one the input file is in), the path of the handback block, and a
+  reviewer's `review_worktree` call and slot from the project config. One agent whose description key is
   `sharpen:` runs past the caps. The dispatch hook also adds up to three lines of pace flags to a dispatch (the step is on
   a second or later round, a round reason seen twice with no `Sharpened` line in the run log since, an agent of the
   dispatched role past twice that role's median, slot waits over ten minutes in the wave); it warns, never blocks, and is
