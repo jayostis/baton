@@ -3,7 +3,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from './lib/temp.mjs'
 import { spawnSync, spawn } from 'node:child_process'
@@ -118,6 +118,22 @@ bashIt('heavy.sh: a signal frees the slot and stops the command; BATON_MACHINE=0
   assert.equal(heavySh(d, ['echo', 'off'], { BATON_MACHINE: '0' }).stdout.trim(), 'off')
   assert.equal(heavySh(d, ['echo', 'nested'], { BATON_HEAVY_HELD: '1', BATON_HEAVY_SLOTS: '1' }).stdout.trim(), 'nested')
   assert.equal(heavySh(d, []).status, 2)
+})
+
+bashIt('heavy.sh: a signal while the slot is being taken leaves no slot behind', () => {
+  // A stand-in for one command of the taking sleeps once it has done its work, and the signal arrives then.
+  for (const [tool, when] of [['mkdir', '*/slot-1'], ['date', "'+%s %H:%M:%S'"]]) {
+    const d = tempDir('heavy-').replace(/\\/g, '/')
+    const bin = tempDir('heavy-bin-').replace(/\\/g, '/')
+    writeFileSync(join(bin, tool), `#!/usr/bin/env bash\ncommand -p ${tool} "$@" || exit 1\ncase "\${!#}" in ${when.replaceAll("'", '"')}) : > "${bin}/reached"; command -p sleep 2 ;; esac\n`)
+    chmodSync(join(bin, tool), 0o755)
+    const sh = `PATH="$(cd "${bin}" && pwd):$PATH" bash "${script('heavy.sh')}" echo ran & p=$!; for i in $(seq 1 100); do [ -f "${bin}/reached" ] && break; sleep 0.1; done; kill -TERM $p; wait $p; echo "rc=$?"; ls "$BATON_HEAVY_DIR" | wc -l`
+    const r = spawnSync(BASH, ['-c', sh], {
+      encoding: 'utf8', timeout: 30000, env: { ...process.env, BATON_HEAVY_DIR: d, BATON_HEAVY_SLOTS: '1', BATON_MACHINE: '', BATON_HEAVY_HELD: '', BATON_EVENTS: '0' },
+    })
+    assert.equal(existsSync(join(bin, 'reached')), true, `${tool}: the stand-in ran`)
+    assert.match(r.stdout, /^rc=143\s+0\s*$/, `${tool}: ${r.stdout}${r.stderr}`)
+  }
 })
 
 bashIt('heavy.sh: a signal takes down the command and its grandchildren, and the slot is freed only once they are gone', () => {

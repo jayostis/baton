@@ -23,21 +23,32 @@ const fs = require('node:fs')
 const dir = __dirname
 const a = process.argv.slice(2)
 const line = a.join(' ')
-fs.appendFileSync(dir + '/calls.log', line + '\\n')
+// The call's number, taken with mkdir: reruns run side by side.
+let n = 1
+for (;;) { try { fs.mkdirSync(dir + '/call-' + n); break } catch { n++ } }
+const failed = n === Number(process.env.STUB_FAIL_AT)
+fs.appendFileSync(dir + '/calls.log', (failed ? '! ' : '') + line + '\\n')
+if (failed) process.exit(1)
 const s = JSON.parse(fs.readFileSync(dir + '/state.json', 'utf8'))
 const save = () => fs.writeFileSync(dir + '/state.json', JSON.stringify(s))
 const repo = a.includes('-R') ? a[a.indexOf('-R') + 1] : null
 const pr = s.prs[repo + '#' + a[2]]
 const out = (t) => { if (t !== undefined && t !== '') console.log(t) }
 if (a[0] === 'pr' && a[1] === 'view') {
-  if (line.includes('mergeCommit')) out('${MERGE}')
+  if (line.includes('mergeCommit')) out(s.mergeCommit ?? '${MERGE}')
+  else if (s.push && line.includes('mergeStateStatus') && s.push.before === repo + '#' + a[2]) { pr.head = s.push.to; save(); out(pr.head + ' CLEAN main ') }
+  else if (line.includes('--json headRefOid -q')) out(pr.head)
   else if (line.includes('mergeStateStatus')) out(pr.head + ' ' + (pr.blocked ? 'BLOCKED' : 'CLEAN') + ' main ')
   else if (line.includes('headRefOid,state')) out(pr.head + ' ' + pr.state)
   else if (line.includes('--json state')) out(pr.state)
 } else if (a[0] === 'pr' && a[1] === 'checks') {
   if (line.includes('name,link')) out(pr.link)
   else if (line.includes('.[]|.name')) out('build')
-} else if (a[0] === 'pr' && a[1] === 'merge') { pr.state = 'MERGED'; save() }
+} else if (a[0] === 'pr' && a[1] === 'merge') {
+  const match = a.includes('--match-head-commit') ? a[a.indexOf('--match-head-commit') + 1] : null
+  if (match !== null && match !== pr.head) { console.error('GraphQL: Head branch was modified'); process.exit(1) }
+  pr.state = 'MERGED'; pr.merged = pr.head; save()
+}
 else if (a[0] === 'repo') out('main')
 else if (a[0] === 'release') {
   s.releaseViews = (s.releaseViews || 0) + 1; save()
@@ -50,7 +61,11 @@ else if (a[0] === 'release') {
   run.jobs.find((j) => String(j.id) === a[a.indexOf('--job') + 1]).conclusion = run.after || 'success'
   save()
 } else if (a[0] === 'run' && a[1] === 'view') out(s.log)
-else if (a[0] === 'api' && a[1] === 'graphql') out('0')
+else if (a[0] === 'api' && a[1] === 'graphql') {
+  const at = 'o/' + /name:"([^"]+)"/.exec(line)[1] + '#' + /number:(\\d+)/.exec(line)[1]
+  if (s.push && s.push.after === at) { s.prs[s.push.move ?? at].head = s.push.to; save() }
+  out('0')
+}
 else if (a[0] === 'api') {
   const url = a[1]
   let m
@@ -65,26 +80,28 @@ else if (a[0] === 'api') {
 
 const CONFIG = '# p\n\nrefresh_job: ready\nrelease_after_merge: `o/lib-*=build-{sha}:lib.tgz, o/other=v1:x`\n'
 
-function setup({ prs, runs = {}, releases = {}, log = '', parents = {}, config = CONFIG } = {}) {
+function setup({ prs, runs = {}, releases = {}, log = '', parents = {}, config = CONFIG, push, mergeCommit } = {}) {
   const dir = tempDir('ms-').replace(/\\/g, '/')
-  writeFileSync(join(dir, 'state.json'), JSON.stringify({ prs, runs, releases, log, parents }))
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ prs, runs, releases, log, parents, push, mergeCommit }))
   writeFileSync(join(dir, 'stub.cjs'), STUB)
   writeFileSync(join(dir, 'gh'), `#!/usr/bin/env bash\nexec "${process.execPath.replace(/\\/g, '/')}" "${dir}/stub.cjs" "$@"\n`)
   chmodSync(join(dir, 'gh'), 0o755)
   writeFileSync(join(dir, 'calls.log'), '')
   writeFileSync(join(dir, 'project.md'), config)
   const calls = () => readFileSync(join(dir, 'calls.log'), 'utf8').split('\n').filter(Boolean)
-  const run = (...args) => spawnSync(BASH, [script, ...args], {
+  const exec = (env, args) => spawnSync(BASH, [script, ...args], {
     cwd: dir, encoding: 'utf8', timeout: 90000,
     env: {
       ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, BATON_EVENTS: '0', BATON_CLONES_ROOT: '',
       BATON_HOME: dir, CLAUDE_CODE_SESSION_ID: '', BATON_PROJECT_CONFIG: `${dir}/project.md`,
-      BATON_MACHINE_FILE: `${dir}/none.json`, BATON_MERGE_POLL: '0.1', BATON_MERGE_TRIES: '4',
+      BATON_MACHINE_FILE: `${dir}/none.json`, BATON_MERGE_POLL: '0.1', BATON_MERGE_TRIES: '4', ...env,
     },
   })
+  const run = (...args) => exec({}, args)
   const merges = () => calls().filter((c) => c.startsWith('pr merge')).map((c) => `${c.split(' ')[4]}#${c.split(' ')[2]}`)
   const reruns = () => calls().filter((c) => c.startsWith('run rerun')).map((c) => c.split(' ').at(-1))
-  return { run, calls, merges, reruns }
+  const state = () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'))
+  return { run, exec, calls, merges, reruns, state }
 }
 
 const open = (head, extra = {}) => ({ head, state: 'OPEN', ...extra })
@@ -178,4 +195,111 @@ bashIt('merge-set.sh: nothing to merge, a spec with no sha or a malformed --comb
     assert.equal(s.run(...args).status, 2, args.join(' '))
   }
   assert.deepEqual(s.calls(), [])
+})
+
+bashIt('merge-set.sh: a head pushed between the check and the merge is not merged', () => {
+  // Before the gate reads the head, and after it has read it: the gate refuses the first, GitHub the second.
+  for (const [push, why] of [[{ before: 'o/app#2' }, /head .* is not .*/], [{ after: 'o/app#2' }, /MERGE FAILED/]]) {
+    const s = setup({ prs: two(), releases: built, push: { ...push, to: OTHER } })
+    const r = s.run(...set)
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.match(r.stderr, why)
+    assert.match(r.stderr, /STOP: the gate refused o\/app#2/)
+    assert.equal(s.state().prs['o/app#2'].state, 'OPEN')
+  }
+})
+
+bashIt('merge-set.sh: a short sha is resolved to the full head once, at the start', () => {
+  const prs = () => ({ 'o/app#1': open(B), 'o/app#2': open(A) })
+  const short = [`o/app#1@${B.slice(0, 8)}`, `o/app#2@${A.slice(0, 10)}`]
+  const s = setup({ prs: prs() })
+  assert.equal(s.run(...short).status, 0)
+  assert.ok(s.calls().some((c) => c.includes(`--match-head-commit ${A}`)), s.calls().join('\n'))
+  // o/app#2 moves, while #1 is at the gate, to a head that starts with the same short sha.
+  const near = A.slice(0, 10) + 'f'.repeat(30)
+  const moved = setup({ prs: prs(), push: { after: 'o/app#1', move: 'o/app#2', to: near } })
+  const r = moved.run(...short)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, new RegExp(`o/app#2 head ${near} is not the reviewed ${A}`))
+  assert.equal(moved.state().prs['o/app#2'].state, 'OPEN')
+})
+
+// The set of the sweeps: one job to refresh, one release to wait for, and a combined job.
+const whole = () => ({
+  prs: { 'o/lib-a#1': open(A), 'o/app#2': open(B, { link: 'https://github.com/o/app/actions/runs/30/job/300' }) },
+  releases: built,
+  runs: {
+    20: { head: B, attempt: 1, jobs: [{ id: 200, name: 'ready', conclusion: 'failure' }] },
+    30: { head: B, attempt: 1, jobs: [{ id: 300, name: 'together', conclusion: 'success' }] },
+  },
+  log: `together\tcheck\tlib-a is ${A}`,
+})
+const wholeArgs = [...set, '--combined', 'o/app#2:together']
+
+bashIt('merge-set.sh: whichever gh call fails, it says STOP or merges the whole set, and claims nothing it did not read', () => {
+  const control = setup(whole())
+  assert.equal(control.run(...wholeArgs).status, 0)
+  const total = control.calls().length
+  assert.ok(total > 20, `${total} calls`)
+  const wrong = []
+  for (let n = 1; n <= total; n++) {
+    const s = setup(whole())
+    const r = s.exec({ STUB_FAIL_AT: String(n) }, wholeArgs)
+    const calls = s.calls()
+    const at = calls.findIndex((c) => c.startsWith('! '))
+    const what = `call ${n} (${(calls[at] ?? 'none').slice(0, 90)})`
+    const prs = s.state().prs
+    const merged = Object.values(prs).filter((p) => p.state === 'MERGED').length
+    if (r.status === 0 && merged !== 2) wrong.push(`${what}: exit 0 with ${merged} merged`)
+    if (r.status !== 0 && (r.status !== 1 || !/STOP: /.test(r.stderr))) wrong.push(`${what}: exit ${r.status} with no STOP`)
+    if (/is not merged/.test(r.stderr)) wrong.push(`${what}: "is not merged", ${merged} merged`)
+    if (calls.some((c) => /^release view build- /.test(c))) wrong.push(`${what}: waited for a release of no commit`)
+    calls.forEach((c, i) => {
+      if (!c.startsWith('run rerun')) return
+      const before = calls.slice(0, i).findLast((x) => /^(! )?api repos\/o\/app\/actions\/runs\/\d+ /.test(x))
+      if (before?.startsWith('! ')) wrong.push(`${what}: reran after a failed read of the run`)
+    })
+  }
+  assert.deepEqual(wrong, [])
+})
+
+bashIt('merge-set.sh: a failed read of the attempt before a rerun stops it; nothing is rerun or merged', () => {
+  const control = setup(whole())
+  control.run(...wholeArgs)
+  const calls = control.calls()
+  const n = calls.findIndex((c) => c.startsWith('run rerun')) // calls are numbered from 1: the read before it
+  const s = setup(whole())
+  const r = s.exec({ STUB_FAIL_AT: String(n) }, wholeArgs)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /cannot read run 30's attempt/)
+  assert.deepEqual([s.reruns(), s.merges()], [[], []])
+})
+
+bashIt('merge-set.sh: a config that cannot be read is a STOP, before anything is rerun or merged', () => {
+  const s = setup(whole())
+  const r = s.exec({ BATON_PROJECT_CONFIG: '/no/such/project.md' }, wholeArgs)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /cannot read the project config/)
+  assert.match(r.stderr, /STOP: /)
+  assert.deepEqual([s.reruns(), s.merges()], [[], []])
+})
+
+bashIt('merge-set.sh: an empty merge commit stops at once, without asking for a release', () => {
+  const s = setup({ ...whole(), mergeCommit: '' })
+  const r = s.run(...set)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /STOP: cannot read o\/lib-a#1's merge commit/)
+  assert.equal(s.calls().filter((c) => c.startsWith('release')).length, 0)
+})
+
+bashIt('merge-set.sh: a state that cannot be read after a merge is reported as that, not as unmerged', () => {
+  const control = setup(whole())
+  control.run(...set)
+  const calls = control.calls()
+  const n = calls.findIndex((c, i) => c.startsWith('pr view 1 ') && c.includes('--json state -q') && i > calls.findIndex((x) => x.startsWith('pr merge'))) + 1
+  const s = setup(whole())
+  const r = s.exec({ STUB_FAIL_AT: String(n) }, set)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /STOP: .*o\/lib-a#1.*state could not be read/)
+  assert.doesNotMatch(r.stderr, /is not merged/)
 })

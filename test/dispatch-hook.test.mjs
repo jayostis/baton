@@ -265,6 +265,17 @@ test('epic-mode on: refuses a run_folders inside temp space with exit 1, naming 
   assert.equal(epicMode(baton, ['off']).status, 0)
 })
 
+test('epic-mode on: a relative run_folders is read from the config\'s folder, not from the current one', () => {
+  const baton = tempDir('em-')
+  const repo = fileURLToPath(new URL('..', import.meta.url))
+  const config = configIn(baton, 'run_folders: runs\n')
+  const r = spawnSync(process.execPath, [script('epic-mode.mjs'), 'on', config], {
+    encoding: 'utf8', cwd: repo, env: { ...process.env, BATON_HOME: baton, CLAUDE_CODE_SESSION_ID: 's1' },
+  })
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /run_folders .*temp/s)
+})
+
 // ---- the epic's own config sets the limits, not the folder a call runs in
 
 test('the config epic-mode on was given sets the limits, for the hook and machine.mjs, from any folder', () => {

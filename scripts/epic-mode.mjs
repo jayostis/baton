@@ -19,13 +19,14 @@ import { projectConfigPath, configValue } from './lib/machine.mjs'
 export const markerPath = (sessionId, home = batonHome()) => join(home, 'epic', String(sessionId).replace(/[^A-Za-z0-9._-]/g, '_'))
 
 // A path as it would be written on disk: `~`, a variable (`%TEMP%`, `$TMPDIR`) and Git Bash's `/c/` spelled out, links
-// and short names followed as far as the path exists, forward slashes.
-export function canonical(path) {
+// and short names followed as far as the path exists, forward slashes. A relative path is read from `base`, else from the
+// current folder.
+export function canonical(path, base = process.cwd()) {
   let p = String(path)
     .replace(/%(\w+)%|\$\{(\w+)\}|\$(\w+)/g, (all, a, b, c) => process.env[a ?? b ?? c] ?? all)
     .replace(/^~(?=$|[\\/])/, () => homedir())
   if (process.platform === 'win32') p = p.replace(/^\/([a-z])(?=\/|$)/i, '$1:')
-  let head = resolve(p)
+  let head = resolve(base, p)
   const tail = []
   while (!existsSync(head) && dirname(head) !== head) { tail.unshift(basename(head)); head = dirname(head) }
   try { head = realpathSync.native(head) } catch {}
@@ -34,8 +35,8 @@ export function canonical(path) {
 
 // Whether `path` is inside a session's temp space: the OS temp folder, or any folder named `scratchpad`. A new session
 // does not find what is there, and a cleanup may delete it.
-export function inTempSpace(path) {
-  const fold = (p) => { const c = canonical(p); return `${process.platform === 'win32' ? c.toLowerCase() : c}/` }
+export function inTempSpace(path, base) {
+  const fold = (p) => { const c = canonical(p, base); return `${process.platform === 'win32' ? c.toLowerCase() : c}/` }
   const p = fold(path)
   return p.toLowerCase().includes('/scratchpad/') || [tmpdir(), '/tmp'].some((t) => p.startsWith(fold(t)))
 }
@@ -65,8 +66,9 @@ if (process.argv[1] && basename(process.argv[1]) === 'epic-mode.mjs') {
     }
     const run = runNamed && canonical(runNamed).replace(/\/HANDOFF\.md$/i, '')
     const runs = configValue(text, 'run_folders')
-    for (const [what, folder] of [[runs && `run_folders (${runs}, in ${canonical(config)})`, runs], [`the run folder (${run})`, run]]) {
-      if (!folder || !inTempSpace(folder)) continue
+    // A relative run_folders is the config's, so it is read from the config's folder.
+    for (const [what, folder, base] of [[runs && `run_folders (${runs}, in ${canonical(config)})`, runs, runs && dirname(canonical(config))], [`the run folder (${run})`, run]]) {
+      if (!folder || !inTempSpace(folder, base || undefined)) continue
       console.error(`epic-mode: ${what} is inside a session's temp space: a new session will not find it and a cleanup can delete it. Name a durable folder, such as ~/.baton/runs, then run this again.`)
       process.exit(1)
     }

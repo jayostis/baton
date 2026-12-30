@@ -4,7 +4,8 @@
 #
 #   merge-set.sh <owner/repo>#<pr>@<reviewed sha>... [--combined <owner/repo>#<pr>:<job>]
 #
-# 1. Every head is the reviewed one, else nothing happens.
+# 1. The project config is read, and every head is the reviewed one, else nothing happens. A short sha is taken as the
+#    full head read here, once.
 # 2. --combined: reruns that job of that pull request, which checks the set together, and needs it green with a log that
 #    names, for every other pull request given, its repository and on the same line the head given (or a merge commit
 #    whose second parent it is).
@@ -45,6 +46,11 @@ reviewed() {
   [ "$state" != "CLOSED" ] || stop "$repo#$pr is closed"
 }
 
+# An absent key is none; a config that cannot be read is not.
+setting() { node "$here/config.mjs" "$1" || stop "cannot read $1 from the project config"; }
+refresh_job="$(setting refresh_job)" || exit 1
+release="$(setting release_after_merge)" || exit 1
+
 heads=()
 for spec in "${specs[@]}"; do part "$spec"; reviewed; heads+=("$head"); done
 
@@ -64,6 +70,8 @@ wait_run() {
 rerun_job() {
   local before
   before="$(gh api "repos/$1/actions/runs/$2" -q '"\(.run_attempt) \(.status)"')"; before="${before%% *}"
+  # Without it an older attempt's green would be read as the rerun's.
+  [[ "$before" =~ ^[0-9]+$ ]] || { echo "cannot read run $2's attempt: not rerun" >&2; return 1; }
   gh run rerun -R "$1" --job "$3" >/dev/null || return 1
   wait_run "$1" "$2" $(( before + 1 ))
 }
@@ -92,8 +100,6 @@ if [ -n "$combined" ]; then
   echo "$job passed on every head given"
 fi
 
-refresh_job="$(node "$here/config.mjs" refresh_job)"
-release="$(node "$here/config.mjs" release_after_merge)"
 echo "from the project config: refresh_job ${refresh_job:-none}, release_after_merge ${release:-none}"
 
 # One pull request's reruns, one at a time: two at once on one head cancel each other.
@@ -123,6 +129,7 @@ await_release() {
     [[ "$repo" == ${entry%%=*} ]] || continue
     rest="${entry#*=}"; tag="${rest%:*}"; asset="${rest##*:}"
     merged="$(gh pr view "$pr" -R "$repo" --json mergeCommit -q .mergeCommit.oid)"
+    [[ "$merged" =~ ^[0-9a-f]{40}$ ]] || stop "cannot read $repo#$pr's merge commit"
     tag="${tag//\{sha\}/$merged}"; found=""
     for i in $(seq 1 "$tries"); do
       if gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' 2>/dev/null | grep -qxF "$asset"; then found=1; break; fi
@@ -133,11 +140,12 @@ await_release() {
   done
 }
 
-for spec in "${specs[@]}"; do
-  part "$spec"
+for i in "${!specs[@]}"; do
+  part "${specs[$i]}"; sha="${heads[$i]}"
   reviewed
-  bash "$here/gate.sh" "$repo" "$pr" --merge || stop "the gate refused $repo#$pr"
-  [ "$(gh pr view "$pr" -R "$repo" --json state -q .state)" = MERGED ] || stop "$repo#$pr is not merged"
+  bash "$here/gate.sh" "$repo" "$pr" --merge --head "$sha" || stop "the gate refused $repo#$pr"
+  state="$(gh pr view "$pr" -R "$repo" --json state -q .state)" && [ -n "$state" ] || stop "the gate passed $repo#$pr, but its state could not be read"
+  [ "$state" = MERGED ] || stop "$repo#$pr is not merged"
   await_release
 done
 echo "SET MERGED"

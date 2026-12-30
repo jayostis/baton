@@ -12,12 +12,13 @@
 // cold-read). A cold-read prompt leaves lines 4 and 5 blank: the reader opens nothing but the page. A review role gets one
 // more line, `review_worktree:`, copied from the project config's `## review_worktree` entry (its first indented command),
 // with `--slot <n>` where the config has `[--slot <n>]`; the repo and ref placeholders it names are the orchestrator's to
-// fill. Every agent but a cold reader also gets `scratch:`, a folder of its own, <run folder>/out/<step>/<role>/ (the run
-// folder epic-mode.mjs on recorded, else the one the input file is in), and `handback:`, the block's file. A fix role's reason is the `Reason: <word>` line its findings file opens with. The step key is the wave and the
+// fill. Every agent but a cold reader also gets `scratch:`, a folder of its own, <run folder>/out/<step>/<role>-<n>/ (the
+// run folder epic-mode.mjs on recorded, else the one the input file is in; made here, <n> the first number free), and
+// `handback:`, the block's file. A fix role's reason is the `Reason: <word>` line its findings file opens with. The step key is the wave and the
 // step, quoted: "w3 s07b" or "w0 #641". An input that fails its role's check (inputProblem) is refused, exit 2; a page
 // step's approved text is printed on an `approved:` line after the five.
 
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { basename, resolve, join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadRoles } from './lib/roles.mjs'
@@ -45,6 +46,15 @@ function runFolderOf(input) {
     if (['waves.json', 'run.md', 'HANDOFF.md'].some((f) => existsSync(join(dir, f)))) return dir.replace(/\\/g, '/')
   }
   return null
+}
+
+// Makes and returns <parent>/<role>-<n>/, the first <n> no earlier dispatch took.
+function scratchFolder(parent, role) {
+  mkdirSync(parent, { recursive: true })
+  for (let n = 1; ; n++) {
+    try { mkdirSync(`${parent}/${role}-${n}`) } catch (e) { if (e.code === 'EEXIST') continue; throw e }
+    return `${parent}/${role}-${n}/`
+  }
 }
 
 const MAX_FINDINGS = 10
@@ -109,7 +119,7 @@ export function dispatch({ role, step, subject, input, slot, brief, approved }, 
   let scratch = null
   if (!cold) {
     const run = recorded(env.CLAUDE_CODE_SESSION_ID, env.BATON_HOME || undefined).run || runFolderOf(input)
-    if (run) scratch = `${run}/out/${stepOf(step).replace(/#/g, '').replace(/ /g, '-')}/${role}/`
+    if (run) scratch = scratchFolder(`${run}/out/${stepOf(step).replace(/#/g, '').replace(/ /g, '-')}`, role)
     else notes.push('no run folder for a scratch folder: give it to epic-mode.mjs on, or pass an --input file inside it')
   }
   return {

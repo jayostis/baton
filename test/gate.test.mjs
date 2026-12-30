@@ -35,7 +35,7 @@ const PR_ONLY = 'on: [pull_request]\njobs:\n  tests:\n    runs-on: ubuntu-latest
 // merges or fails as told, and reports main's run on the merge commit as told.
 function stubGh({
   mergeExit = 0, workflow = PR_ONLY, mainConclusion = 'success', base = 'main', body = '', head = 'abc123',
-  headRef = '',
+  headRef = '', prState = 'OPEN',
 } = {}) {
   const dir = tempDir('gh-').replace(/\\/g, '/')
   const log = `${dir}/calls.log`
@@ -46,7 +46,8 @@ echo "$*" >> "${log}"
 case "$1 $2" in
   "pr view")
     case "$*" in
-      *"--json state"*) echo OPEN ;;
+      *"--json state"*) echo ${prState} ;;
+      *"--json headRefOid -q"*) echo ${head} ;;
       *mergeCommit*) echo ${MERGED} ;;
       *"--json body"*) cat "${dir}/body.md" ;;
       *) echo "${head} CLEAN ${base} ${headRef}" ;;
@@ -252,4 +253,25 @@ bashIt('gate.sh --merge shows a crash of clones.mjs (--pull, --merged) on stderr
   assert.match(r.stdout, /^merged$/m)
   assert.match(r.stderr, /^clones\.mjs --pull: .+$/m)
   assert.match(r.stderr, /^clones\.mjs --merged: .+$/m)
+})
+
+bashIt('gate.sh --merge merges with --match-head-commit the head it judged; --head refuses any other, merged or not', () => {
+  const head = 'a'.repeat(40)
+  const other = 'b'.repeat(40)
+  for (const args of [['--merge'], ['--merge', '--head', head]]) {
+    const ok = stubGh({ head })
+    const r = ok.run(args)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.match(ok.calls(), new RegExp(`^pr merge 5 -R o/r --merge --match-head-commit ${head}$`, 'm'))
+  }
+  for (const prState of ['OPEN', 'MERGED']) {
+    const moved = stubGh({ head, prState })
+    const r = moved.run(['--merge', '--head', other])
+    assert.equal(r.status, 1, `${prState}: ${r.stdout}${r.stderr}`)
+    assert.match(r.stderr, new RegExp(`head ${head} is not ${other}`))
+    assert.doesNotMatch(moved.calls(), /^pr merge/m)
+  }
+  assert.equal(stubGh({ head, prState: 'MERGED' }).run(['--merge', '--head', head]).status, 0)
+  assert.equal(stubGh({ head }).run(['--head', head.slice(0, 10)]).status, 2, 'a short sha is usage')
+  assert.equal(stubGh({ head }).run(['--head']).status, 2)
 })

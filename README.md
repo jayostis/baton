@@ -90,8 +90,9 @@ A project's own file lives in that project, never here.
   `Agent` hook refuses one that does not. Defaults: critical read Opus; builder Sonnet; review of new logic Opus, of a
   small diff Sonnet; fix always a fresh Sonnet at medium effort with at most ten findings; mechanical steps Haiku.
 - **Gate and CI wait**, `scripts/gate.sh` and `scripts/wait-ci.sh`, both `<owner/repo>` and `gh` only. `gate.sh <owner/repo> <pr>
-  [--merge [--wait-main]] [--allow <check>]...` is the only merge path: it reads mergeability, checks on the head and threads
-  itself, and never bypasses BLOCKED, UNKNOWN or BEHIND. It names the jobs the PR never ran because they run on main only
+  [--merge [--wait-main]] [--head <full sha>] [--allow <check>]...` is the only merge path: it reads mergeability, checks on
+  the head and threads itself, never bypasses BLOCKED, UNKNOWN or BEHIND, and merges only the head it judged (with
+  `--head`, only that one). It names the jobs the PR never ran because they run on main only
   (`scripts/main-only.mjs` over the workflows at the PR's head); after a merge it prints the `wait-ci.sh --commit` line
   for the base's new head, names main clones beside the repo that are off their default branch and fast-forwards the
   merged repo's clone (`scripts/clones.mjs`) and removes the merged branch's worktrees from it (clean ones at or behind
@@ -100,7 +101,7 @@ A project's own file lives in that project, never here.
   `wait-ci.sh <owner/repo> <pr>|--commit <sha>` blocks until every run on the head finishes and exits 0 only when
   all passed or were skipped.
 - **A set that merges together**, `scripts/merge-set.sh <owner/repo>#<pr>@<reviewed sha>... [--combined
-  <owner/repo>#<pr>:<job>]`: refuses before doing anything when a head is not the reviewed one; reruns only the job
+  <owner/repo>#<pr>:<job>]`: refuses before doing anything when a head is not the reviewed one or the project config cannot be read; reruns only the job
   `refresh_job` names, on the newest run of each workflow; merges in the order given through `gate.sh`; waits for the
   asset `release_after_merge` names for a repository; stops at the first refusal. `--combined` first reruns the job that
   checks the set together, and needs it green with a log that names, for every other pull request given, its repository
@@ -166,7 +167,7 @@ A project's own file lives in that project, never here.
   went and the top three sinks. It is beside `--pace`, not in it. A fix agent's description carries its round's reason
   (`fix: w3 s07b words`: words, test, review, ci-red, flake, conflict, other), which `--pace` counts and flags when seen
   twice. `scripts/dispatch.mjs <role> "<step key>" "<subject>"` prints the description, model, effort and the prompt's five
-  lines, each agent's own scratch folder (`<run folder>/out/<step>/<role>/`, the run folder being the one `epic-mode.mjs
+  lines, each agent's own scratch folder (`<run folder>/out/<step>/<role>-<n>/`, the run folder being the one `epic-mode.mjs
   on <config> <run folder>` recorded, else the one the input file is in), the path of the handback block, and a
   reviewer's `review_worktree` call and slot from the project config. One agent whose description key is
   `sharpen:` runs past the caps. The dispatch hook also adds up to three lines of pace flags to a dispatch (the step is on

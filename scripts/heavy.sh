@@ -100,8 +100,13 @@ while [ -z "$slot" ]; do
   for i in $(seq 1 "$slots"); do
     s="$dir/slot-$i"
     [ -d "$s" ] && reclaim "$s"
-    if mkdir "$s" 2>/dev/null; then
-      printf '%s\n' "$cmd" > "$s/cmd"; date '+%s %H:%M:%S' > "$s/since"; echo "$$" > "$s/pid"; slot="$s"; break
+    # A signal is only noted while the slot is taken: acted on between mkdir and slot=, it would leave the slot behind.
+    signal=""; trap 'signal=130' INT; trap 'signal=143' TERM
+    if mkdir "$s" 2>/dev/null; then slot="$s"; fi
+    trap 'stop 130' INT; trap 'stop 143' TERM
+    [ -z "$signal" ] || stop "$signal"
+    if [ -n "$slot" ]; then
+      printf '%s\n' "$cmd" > "$s/cmd"; date '+%s %H:%M:%S' > "$s/since"; echo "$$" > "$s/pid"; break
     fi
   done
   [ -n "$slot" ] && break
