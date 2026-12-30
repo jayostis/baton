@@ -73,7 +73,7 @@ lines. The briefs refer to its entries by these names; each is a command, a path
 | `refresh_job` | the one CI job `merge-set.sh` reruns, where it is not green, before it merges a set; unset, it reruns none |
 | `release_after_merge` | the release assets `merge-set.sh` waits for after a merge, comma-separated `<owner/repo glob>=<tag, {sha} being the merge commit>:<asset>`; unset, it waits for none |
 | `stop_line` | the only conditions on which the orchestrator stops to ask |
-| `rulings` | settled decisions, each with its reason |
+| `rulings` | prior decisions (open to challenge), each with its reason: a step that finds one wrong says so with the source's text and does not build around it |
 | `traps` | a folder of dated entries, each with the test that proves it, loaded by grep on a topic, never pasted |
 | `probes` | per-repository probe lists for reviewers |
 | `locks` | the lock primitive for Docker and timed runs |

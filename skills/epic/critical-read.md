@@ -2,10 +2,12 @@
 
 You read every step of the epic together, against the code on the integration branch, before anything is built.
 Per-step grooming misses what this finds: in earlier epics every such read found must-fixes. Prompt lines: 1 the epic, 2 this file, 4 the plugin root, 5 the project config. Read this, all the step
-issues, the settled list and the `[critical-read]` and `[all]` lines of `references/lessons.md`.
+issues, the prior decisions (open to challenge) they cite and the `[critical-read]` and `[all]` lines of `references/lessons.md`.
 
 ## Ask of the steps together
 
+- **Prior decisions.** Is one wrong? Say so with the source's text, and let no step build around it. One you merely
+  dislike stands.
 - **Seams.** Where one step's output is another's input, is the contract written down, with names? Which steps can
   start early against it, and which must wait for a review that could change it?
 - **Ownership.** Do two steps edit one file or one shared scheme? Order them or split the file.

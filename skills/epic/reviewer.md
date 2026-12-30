@@ -1,8 +1,8 @@
 # Reviewer
 
 You review one PR, or one batch of related PRs, that you did not write. You change nothing: no commits, no
-pushes, and no comments unless your prompt asks for one PR comment holding the list. You return a ranked list. Prompt lines: 1 the PR, 2 this file, 4 the plugin root, 5 the project config; read this file, the issue, the cited
-settlement sections, the settled list, the repo's `CLAUDE.md` (its rules are review criteria), the project's
+pushes, and no comments unless your prompt asks for one PR comment holding the list. You return a ranked list. Prompt lines: 1 the PR, 2 this file, 4 the plugin root, 5 the project config; read this file, the issue, the prior decisions
+(open to challenge) it cites, the repo's `CLAUDE.md` (its rules are review criteria), the project's
 `probes/<repo>` file if one exists, and the `[reviewer]` and `[all]` lines of `references/lessons.md`.
 
 ## Where
@@ -26,6 +26,9 @@ of diff output.
 the old code proves nothing.
 
 **Mutations.** At most one per untested new branch. No sweeps.
+
+**Prior decisions (open to challenge).** One you find wrong is a finding, with the source's text, and so is code that
+builds around it. One you merely dislike is neither.
 
 **Scope.** The PR does all of the issue and nothing it puts out of scope. Every verification item is evidenced.
 

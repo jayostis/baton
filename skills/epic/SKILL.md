@@ -32,8 +32,9 @@ your impression of the spend.
 ## The loop
 
 **Plan.** One issue per step, from `${CLAUDE_PLUGIN_ROOT}/references/epic-step.yml`: problem, in and out of scope,
-the check that goes red first, files by name, settled sections cited. Fallout from a settled ruling is applied and
-said in one line, never raised again. A page or copy step declares `kind: page`; `dispatch.mjs` refuses it without
+the check that goes red first, files by name, and its prior decisions (open to challenge). Fallout from one is applied
+and said in one line. A step that finds one wrong says so with the source's text and does not build around it; disliking
+one stops nothing. A page or copy step declares `kind: page`; `dispatch.mjs` refuses it without
 `--approved <file>`, the story and audience the maintainer approved as plain text.
 
 **One critical read** before anything is built: the `critical-read` role, brief `critical-read.md`, over all the steps
@@ -53,8 +54,8 @@ past the caps.
 
 **Dispatch.** Every general-purpose `Agent` call takes its prompt from
 `node ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs <role> "<step key>" "<subject>" [--input <file>] [--slot <n>]`, which prints the
-`description` to pass (`fix: w3 s07b words`: the role key, the step key, a fix's reason; the ledger reads role and step
-from it), the model and effort, the prompt's five lines and a reviewer's `review_worktree` call. Pass them as printed;
+`description` (`fix: w3 s07b words`, which the ledger reads), the model, effort and prompt lines, and a reviewer's
+`review_worktree` call. Pass them as printed;
 the `PreToolUse` hook refuses an unnamed model. Then add only what the issue lacks (rulings, seam names,
 suites that cannot go green yet), once. Before dispatching a fix, name the code path that shows the behaviour.
 
@@ -105,7 +106,7 @@ standing rulings issue, with your lean, batched. Do not wait on an answer you ca
 ## Cost
 
 - Run `ledger.mjs <session-dir> --waves <epic>/waves.json --strict` at each wave's end and when a
-  status is due. It warns on an agent past the context ceiling or its target, and a wave past its budget.
+  status is due.
 - Status to the maintainer at wave boundaries and when a budget is exceeded: what merged (titles with links), what waits
   on them, reviews and skips, decisions made without them, a usage line from the ledger.
 
