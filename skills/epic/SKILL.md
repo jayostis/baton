@@ -74,7 +74,7 @@ you, logged. Related PRs may share one reviewer. Its prompt names the red log, t
 
 **Fix.** A fresh `fix` agent, brief `fix.md`, given the findings file and the branch, not the history. The findings
 file opens with `Reason: <word>` (words, test, review, ci-red, flake, conflict, other), which goes in the description,
-then `Test: <targeted command>` and `Rerun: <probe results rerun on the head>`, and quotes the reviewer and any ruling
+then `Test: <targeted tests, formatter, linter>` and `Rerun: <probe results rerun on the head>`, and quotes the reviewer and any ruling
 word for word; `dispatch.mjs` refuses it past ten findings or without those lines. Never `/baton:pr loop` in an epic.
 
 **Merge.** Only through `bash ${CLAUDE_PLUGIN_ROOT}/scripts/gate.sh <owner/repo> <pr> [--merge --wait-main] [--allow <check>]...`,

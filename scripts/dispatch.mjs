@@ -50,8 +50,16 @@ function runFolderOf(input) {
 const MAX_FINDINGS = 10
 const LINE_CITE = /[\w./-]+\.(?:mjs|cjs|js|ts|tsx|jsx|py|md|sh|ya?ml|json|ttl|rs|html|css|toml):\d+/
 
+// A formatter or a linter by name, or a project's whole `check` command. Test file paths are set aside first.
+const TEST_PATHS = /\S*(?:\.(?:test|spec)\.\w+|\btests?\/|\btest_)\S*/g
+const FORMAT_OR_LINT = /\b(?:fmt|format|lint|clippy|ruff|eslint|prettier|biome|black|flake8|gofmt|rustfmt|shellcheck)(?![a-z])|(?:\.sh|\bmake|\brun) check\b/i
+export function namesOnlyTests(findings) {
+  const commands = [...String(findings).matchAll(/^\s*(?:Test|Targeted tests?):[ \t]*(\S.*)$/gim)].map((m) => m[1]).join('\n')
+  return commands !== '' && !FORMAT_OR_LINT.test(commands.replace(TEST_PATHS, ' '))
+}
+
 // What a role's input file must hold, or the reason it is refused. A fix's findings: at most ten, a Test: line naming the
-// targeted command and a Rerun: line saying which of the reviewer's probes were rerun on the head. A walk's input: a
+// targeted commands (tests, and the formatter and linter; with only tests it warns) and a Rerun: line saying which of the reviewer's probes were rerun on the head. A walk's input: a
 // numbered list, which its handback reports item by item. A builder's step file: names, never line numbers; one that
 // declares `kind: page` needs the text the maintainer approved.
 function inputProblem(role, entry, input, approved) {
@@ -89,6 +97,7 @@ export function dispatch({ role, step, subject, input, slot, brief, approved }, 
     const found = input && existsSync(input) ? reasonFromFindings(readFileSync(input, 'utf8')) : null
     if (!found) notes.push('the findings file does not open with `Reason: <word>`; the round is counted as other')
     reason = `${found ?? 'other'} `
+    if (input && existsSync(input) && namesOnlyTests(readFileSync(input, 'utf8'))) notes.push('the findings file\'s `Test:` line names only tests; put the formatter and linter there too')
   }
   const short = String(subject).replace(/\s+/g, ' ').trim().slice(0, 40).trim()
   const lines = [subject, briefPath, input ? inputLine(input) : '', cold ? '' : PLUGIN_ROOT, cold ? '' : slash(config)]

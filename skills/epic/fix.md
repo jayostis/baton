@@ -4,7 +4,7 @@ You fix review findings on a branch you did not write. Prompt lines: 1 the PR, 2
 5 the project config. Read this, the findings, and the `[fix]` and `[all]` lines of `references/lessons.md`.
 
 - **One red test per fix**, with the command and failing line, or `NO RED TEST: <why>`.
-- Before you commit run the findings' test command (else `test_targeted`), then `verify_command`, each as
+- Before you commit run the findings' `Test:` commands (tests, formatter, linter; else `test_targeted`), then `verify_command`, each as
   `bash "<plugin root>/scripts/heavy.sh" <command>` (recommended; Bash tool, `timeout: 600000`), changed files only. If none ran, say so.
 - Stage by path. Commit `fix(review): ...`. Push last, never forced.
 - Read each cited line as it is now. Leave a finding you cannot fix or judge void, and say why; add none of your own.
